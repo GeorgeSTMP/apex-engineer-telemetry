@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CARS, TRACKS } from '../data/circuitsAndCars';
 import { createInitialCooldowns, evaluateLiveTelemetry } from './coachRules';
-import { computeLmuLateralSide, evaluateRacecraft } from './racecraft';
+import { computeLmuLateralSide, createInitialOpponents, evaluateRacecraft } from './racecraft';
 import type { CoachSettings, OpponentCar, TelemetryFrame } from '../types/telemetry';
 
 const defaultSettings: CoachSettings = {
@@ -267,3 +267,15 @@ test('computeLmuLateralSide maps LMU left-handed 3D positions accurately across 
     'right'
   );
 });
+
+test('createInitialOpponents populates all 5 LMU multiclass categories including LMP3 and GTE', () => {
+  const opponents = createInitialOpponents(TRACKS[0], CARS[0], 0.1, 210);
+  const classes = new Set(opponents.map((o) => o.carClass));
+  assert.ok(classes.has('Hypercar'));
+  assert.ok(classes.has('LMP2'));
+  assert.ok(classes.has('LMP3'));
+  assert.ok(classes.has('LMGT3'));
+  assert.ok(classes.has('GTE'));
+  assert.equal(opponents.length, 14);
+});
+

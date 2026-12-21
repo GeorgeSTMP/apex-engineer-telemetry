@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { TRACKS, CARS, buildReferenceLap, buildSampleUserLap } from '../data/circuitsAndCars';
 import {
   FULL_LAP_DOMAIN,
+  buildLiveStreamSeries,
   computeCornerZoomDomain,
   computeDeltaTraceSeries,
   findNearestIndexByPct,
+  lapFramesToReferenceSamples,
   projectPctToSvgX,
   sampleReferencePedalAtPct,
   svgRatioToPct,
@@ -74,3 +76,41 @@ test('findNearestIndexByPct locates closest frame by track distance', () => {
   assert.equal(findNearestIndexByPct(items, 0.55), 2);
   assert.equal(findNearestIndexByPct([], 0.5), -1);
 });
+
+test('lapFramesToReferenceSamples normalizes recorded frames for Session Best / Lap A/B comparisons', () => {
+  const sampleLap = buildSampleUserLap(TRACKS[0], CARS[0]);
+  const samples = lapFramesToReferenceSamples(sampleLap.frames);
+  assert.equal(samples.length, sampleLap.frames.length);
+  for (let i = 1; i < samples.length; i++) {
+    assert.ok(samples[i].pct >= samples[i - 1].pct);
+  }
+  const mid = sampleReferencePedalAtPct(samples, 0.5);
+  assert.ok(mid.speedKmh > 0);
+});
+
+test('buildLiveStreamSeries aggregates rolling live frames with ref alignment, overlap%, and peak metrics', () => {
+  const track = TRACKS[0];
+  const car = CARS[0];
+  const ref = buildReferenceLap(track, car);
+  const sampleLap = buildSampleUserLap(track, car);
+
+  const empty = buildLiveStreamSeries([], ref);
+  assert.equal(empty.points.length, 0);
+  assert.equal(empty.peakSpeedKmh, 0);
+
+  const windowFrames = sampleLap.frames.slice(0, 20).map((f, idx) =>
+    idx < 4
+      ? { ...f, throttle: 0.4, brake: 0.5, latG: 1.8, longG: -2.2, speedKmh: 250 + idx }
+      : { ...f, latG: 0.4, longG: 0.6 }
+  );
+
+  const liveSeries = buildLiveStreamSeries(windowFrames, ref, 16);
+  assert.equal(liveSeries.points.length, 16);
+  assert.equal(liveSeries.points[0].xNorm, 0);
+  assert.equal(liveSeries.points[15].xNorm, 1);
+  assert.ok(liveSeries.peakSpeedKmh > 0);
+  assert.ok(liveSeries.peakLatG >= 0.4);
+  assert.ok(liveSeries.points.every((pt) => pt.refSpeedKmh > 0));
+});
+
+

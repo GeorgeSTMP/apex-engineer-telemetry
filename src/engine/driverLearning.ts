@@ -1,5 +1,6 @@
 import type {
   AutonomyActionLog,
+  CarClass,
   CarProfile,
   CarSetup,
   CoachCallout,
@@ -7,7 +8,9 @@ import type {
   CompactTelemetryPoint,
   CornerComparison,
   CornerDefinition,
+  DriverClassProfileStats,
   DriverProfile,
+  DriverProgressSnapshot,
   DriverSkillTier,
   ElectronicsSuggestion,
   EngineerAutonomyMode,
@@ -25,6 +28,7 @@ import type {
   TrackProfile,
 } from '../types/telemetry';
 import { analyzeLapByCorners } from './coachRules';
+import { getClassFuelConfig } from './lmuKnowledge';
 import type { TelemetryIncident } from './telemetryTruth';
 
 export function createDefaultDriverProfile(isNewToGame = true): DriverProfile {
@@ -64,9 +68,35 @@ export function recordDriverObservation(
     trailScore: number;
     fuelBurnedLiters?: number;
     maxTireWearLostPct?: number;
+  },
+  meta?: {
+    trackId?: string;
+    carClass?: CarClass;
+    lapNumber?: number;
   }
 ): DriverProfile {
   const habits = { ...profile.habits };
+  const activeClass: CarClass = meta?.carClass ?? 'Hypercar';
+  const nextClassStats: Partial<Record<CarClass, DriverClassProfileStats>> = {
+    ...(profile.classStats ?? {}),
+  };
+
+  if (meta?.carClass) {
+    const existingCls: DriverClassProfileStats = nextClassStats[activeClass] ?? {
+      lapsAnalyzed: 0,
+      avgDeltaSec: profile.habits.avgDeltaSec,
+      avgTrailBrakeScore: profile.habits.avgTrailBrakeScore,
+      lockupCount: 0,
+      exitSnapCount: 0,
+      brakingConsistencyPct: profile.habits.brakingConsistencyPct,
+    };
+    const updatedCls: DriverClassProfileStats = { ...existingCls };
+    if (callout) {
+      if (callout.category === 'lockup') updatedCls.lockupCount += 1;
+      if (callout.category === 'traction') updatedCls.exitSnapCount += 1;
+    }
+    nextClassStats[activeClass] = updatedCls;
+  }
 
   if (callout) {
     if (callout.category === 'braking') habits.lateBrakeCount += 1;
@@ -74,6 +104,8 @@ export function recordDriverObservation(
     if (callout.category === 'traction') habits.exitSnapCount += 1;
     if (callout.category === 'track_limits') habits.offTrackCount += 1;
   }
+
+  let nextHistoryLog: DriverProgressSnapshot[] = [...(profile.historyLog ?? [])];
 
   if (completedLap) {
     const n = habits.lapsAnalyzed + 1;
@@ -106,6 +138,48 @@ export function recordDriverObservation(
           : completedLap.maxTireWearLostPct;
       habits.observedWearPerLapPct = Math.round(nextWear * 100) / 100;
     }
+
+    const nowMs = Date.now();
+    const prevCls = nextClassStats[activeClass];
+    const clsN = (prevCls?.lapsAnalyzed ?? 0) + 1;
+    const clsAvgDelta =
+      prevCls && prevCls.lapsAnalyzed > 0
+        ? Math.round(((prevCls.avgDeltaSec * (clsN - 1) + completedLap.deltaSec) / clsN) * 100) / 100
+        : Math.round(completedLap.deltaSec * 100) / 100;
+    const clsAvgTrail =
+      prevCls && prevCls.lapsAnalyzed > 0
+        ? Math.round((prevCls.avgTrailBrakeScore * (clsN - 1) + completedLap.trailScore) / clsN)
+        : Math.round(completedLap.trailScore);
+    const clsLocks = prevCls?.lockupCount ?? 0;
+    const clsSnaps = prevCls?.exitSnapCount ?? 0;
+    const clsCons = Math.max(42, Math.min(98, Math.round(92 - ((clsLocks * 1.2 + clsSnaps) / Math.max(1, clsN)) * 8)));
+
+    nextClassStats[activeClass] = {
+      lapsAnalyzed: clsN,
+      avgDeltaSec: clsAvgDelta,
+      avgTrailBrakeScore: clsAvgTrail,
+      lockupCount: clsLocks,
+      exitSnapCount: clsSnaps,
+      brakingConsistencyPct: clsCons,
+    };
+
+    const errorDensitySnap =
+      (habits.lateBrakeCount + habits.lockupCount * 1.2 + habits.exitSnapCount + habits.offTrackCount) /
+      Math.max(1, habits.lapsAnalyzed);
+    const snapConsistency = Math.max(42, Math.min(98, Math.round(92 - errorDensitySnap * 8)));
+
+    nextHistoryLog = [
+      ...nextHistoryLog.slice(-119),
+      {
+        timestampMs: nowMs,
+        trackId: meta?.trackId ?? 'lemans',
+        carClass: activeClass,
+        lapNumber: meta?.lapNumber ?? n,
+        avgDeltaSec: Math.round(completedLap.deltaSec * 100) / 100,
+        avgTrailBrakeScore: Math.round(completedLap.trailScore),
+        brakingConsistencyPct: snapConsistency,
+      },
+    ];
   }
 
   const errorDensity =
@@ -157,6 +231,8 @@ export function recordDriverObservation(
     habits,
     learnedWeaknesses,
     learnedStrengths,
+    historyLog: nextHistoryLog,
+    classStats: nextClassStats,
   };
 }
 
@@ -379,7 +455,11 @@ export function computePitStrategy(
       ? track.lengthKm > 9 ? 5.8 : 3.2
       : car.carClass === 'LMP2'
         ? track.lengthKm > 9 ? 5.1 : 2.8
-        : track.lengthKm > 9 ? 4.4 : 2.4;
+        : car.carClass === 'LMP3'
+          ? track.lengthKm > 9 ? 4.6 : 2.5
+          : car.carClass === 'GTE'
+            ? track.lengthKm > 9 ? 4.5 : 2.5
+            : track.lengthKm > 9 ? 4.4 : 2.4;
   const learnedFuelBurn = profile.habits.observedFuelPerLapLiters;
   const habitFuelMult =
     profile.habits.exitSnapCount >= 3 || profile.habits.brakingConsistencyPct < 75
@@ -412,10 +492,32 @@ export function computePitStrategy(
     effectiveRaceLengthLaps - frame.lapNumber + (1 - frame.lapDistPct)
   );
 
-  // Pit at least 1 lap before running dry on fuel OR Virtual Energy (0% VE = 100s Stop-and-Go), or THIS lap if crash/damage
+  // Pit at least 1 lap before running dry on fuel OR Virtual Energy (0% VE = 100s Stop-and-Go), or THIS lap if crash/heavy rain crossover
+  const liveWetnessPct =
+    typeof frame.trackWetnessPct === 'number'
+      ? Math.max(0, Math.min(100, frame.trackWetnessPct))
+      : options?.trackCondition === 'damp'
+        ? 45
+        : 0;
+  const rainNowPct = frame.rainIntensityPct ?? 0;
+  const isDryCrossover =
+    options?.trackCondition === 'damp' &&
+    liveWetnessPct > 0 &&
+    liveWetnessPct <= 18 &&
+    rainNowPct < 8;
+  const isWetConditions =
+    !isDryCrossover &&
+    (options?.trackCondition === 'damp' || liveWetnessPct >= 30 || rainNowPct >= 20);
+  const weatherCall: PitStrategyPlan['weatherCall'] = isDryCrossover
+    ? 'dry_crossover'
+    : (liveWetnessPct >= 30 || rainNowPct >= 20) && options?.trackCondition !== 'damp'
+      ? 'wet_crossover'
+      : 'dry';
+  const urgentWetBoxNow = weatherCall === 'wet_crossover' && liveWetnessPct >= 42;
+
   const maxPitLap = frame.lapNumber + Math.max(1, Math.floor(effectiveStintLapsLeft - 0.8));
   const plannedPitLap = Math.min(effectiveRaceLengthLaps - 1, maxPitLap);
-  const recommendedPitLap = crashAlertActive ? frame.lapNumber : plannedPitLap;
+  const recommendedPitLap = crashAlertActive || urgentWetBoxNow ? frame.lapNumber : plannedPitLap;
 
   const lapsAfterPit = Math.max(1, effectiveRaceLengthLaps - recommendedPitLap);
   const fuelNeeded =
@@ -430,7 +532,8 @@ export function computePitStrategy(
               10
           ) / 10
         );
-  const fuelToAddLiters = Math.min(90, fuelNeeded);
+  const tankCapacityLiters = getClassFuelConfig(car.carClass).tankCapacityLiters;
+  const fuelToAddLiters = Math.min(tankCapacityLiters, fuelNeeded);
 
   const minTireWear = Math.min(
     frame.tireWearPct.fl,
@@ -447,18 +550,19 @@ export function computePitStrategy(
     frame.tireTempC.rr
   );
 
-  const isDamp = options?.trackCondition === 'damp';
+  const isDamp = isWetConditions;
   const isHot =
     options?.trackCondition === 'hot' || maxTireTemp > car.optimalTireTempRange[1] + 5;
   const isCool = options?.trackCondition === 'cool';
 
-  const currentCompound: PitStrategyPlan['currentCompound'] = isDamp
-    ? 'Wet'
-    : isHot && resolvedRaceMode === 'endurance'
-      ? 'Hard'
-      : detectedSessionType === 'qualifying' && !profile.isNewToGame
-        ? 'Soft'
-        : 'Medium';
+  const currentCompound: PitStrategyPlan['currentCompound'] =
+    options?.trackCondition === 'damp'
+      ? 'Wet'
+      : isHot && resolvedRaceMode === 'endurance'
+        ? 'Hard'
+        : detectedSessionType === 'qualifying' && !profile.isNewToGame
+          ? 'Soft'
+          : 'Medium';
 
   const getWearPerLapPct = (cmp: PitStrategyPlan['currentCompound']): number => {
     const longCircuit = track.lengthKm > 9;
@@ -514,12 +618,18 @@ export function computePitStrategy(
   let autoTireCompound: PitStrategyPlan['tireCompound'] = 'Medium';
   let autoTireSelectionReason = '';
 
-  if (isDamp) {
+  if (weatherCall === 'dry_crossover') {
+    autoTireAction = 'change_all';
+    autoTireCompound = 'Medium';
+    autoTireSelectionReason = `Track drying (${Math.round(liveWetnessPct)}% wetness) — racing line ready for 4x Medium slick crossover.`;
+  } else if (isDamp) {
     autoTireAction = 'change_all';
     autoTireCompound = 'Wet';
     autoTireSelectionReason = crashAlertActive
       ? 'Crash on damp track — BOX NOW: enable Repairs ON and fit 4x Wet tires in LMU Pit MFD.'
-      : 'Damp track detected — recommended 4x Wet tires to prevent cold-slick aquaplaning.';
+      : weatherCall === 'wet_crossover'
+        ? `Rain & ${Math.round(liveWetnessPct)}% wetness detected — ${urgentWetBoxNow ? 'BOX NOW for' : 'switch to'} 4x Wet tires before slicks aquaplane.`
+        : 'Damp track detected — recommended 4x Wet tires to prevent cold-slick aquaplaning.';
   } else if (crashAlertActive) {
     autoTireAction = 'change_all';
     if (detectedSessionType === 'qualifying') {
@@ -927,16 +1037,24 @@ export function computePitStrategy(
     code: 'Plan Auto',
     name: crashAlertActive
       ? 'Box Now · Repair'
-      : isDamp
-        ? 'Rain Auto · 4x Wet'
-        : !autoPitNeeded
-          ? `No-Stop · ${effectiveRaceLengthLaps}L Match`
-          : isDriverAdapted
-            ? 'Adaptive · Re-Timed'
-            : resolvedRaceMode === 'practice_quali'
-              ? 'Dynamic Run Plan'
-              : 'Dynamic Balanced',
-    tag: crashAlertActive ? 'Emergency' : 'Dynamic AI',
+      : weatherCall === 'wet_crossover'
+        ? 'Wet Crossover · 4x Wet'
+        : weatherCall === 'dry_crossover'
+          ? 'Dry Crossover · 4x Medium'
+          : isDamp
+            ? 'Rain Auto · 4x Wet'
+            : !autoPitNeeded
+              ? `No-Stop · ${effectiveRaceLengthLaps}L Match`
+              : isDriverAdapted
+                ? 'Adaptive · Re-Timed'
+                : resolvedRaceMode === 'practice_quali'
+                  ? 'Dynamic Run Plan'
+                  : 'Dynamic Balanced',
+    tag: crashAlertActive
+      ? 'Emergency'
+      : weatherCall !== 'dry'
+        ? 'Weather Shift'
+        : 'Dynamic AI',
     pitRequired: autoPitNeeded,
     pitLap: autoPitNeeded ? recommendedPitLap : null,
     pitWindowStartLap: autoPitNeeded ? pitWindowStartLap : null,
@@ -1182,6 +1300,8 @@ export function computePitStrategy(
     pitLaneLossTotalSec,
     rejoinTrafficNote,
     learnedAdaptationNote,
+    weatherCall,
+    trackWetnessPct: Math.round(liveWetnessPct),
     activeStints: finalActiveStints,
     strategyOptions,
   };

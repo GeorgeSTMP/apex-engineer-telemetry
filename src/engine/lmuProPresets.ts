@@ -8,6 +8,7 @@ import type {
   TelemetryFrame,
   TrackProfile,
 } from '../types/telemetry';
+import { getLmuCarClassRules } from './lmuKnowledge';
 
 type TrackAeroArchetype = 'low_drag' | 'high_downforce' | 'bumpy_endurance' | 'balanced';
 
@@ -48,7 +49,8 @@ export function buildLmuProPresetsForTrackAndCar(
 ): LmuProPreset[] {
   const base = car.defaultSetup;
   const archetype = getTrackAeroArchetype(track.id);
-  const isGt3 = car.carClass === 'LMGT3';
+  const classRules = getLmuCarClassRules(car.carClass);
+  const isGt = car.carClass === 'LMGT3' || car.carClass === 'GTE';
 
   const wingShift =
     archetype === 'low_drag'
@@ -64,8 +66,8 @@ export function buildLmuProPresetsForTrackAndCar(
   // 1. Endurance Safe & Consistent
   const enduranceSetup = cloneSetup(base, {
     brakeBiasPct: round1(clamp(base.brakeBiasPct - 0.8, 50.0, 61.0)),
-    brakeMigrationPct: isGt3 ? 0 : round1(clamp(base.brakeMigrationPct + 0.5, -2, 4)),
-    frontWingDeg: isGt3 ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f, 0, 10)),
+    brakeMigrationPct: classRules.hasBrakeMigration ? round1(clamp(base.brakeMigrationPct + 0.5, -2, 4)) : 0,
+    frontWingDeg: isGt ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f, 0, 10)),
     rearWingDeg: round1(clamp(base.rearWingDeg + wingShift.r + 0.8, 0.5, 14)),
     frontArbClicks: clamp(base.frontArbClicks, 1, 10),
     rearArbClicks: clamp(base.rearArbClicks - 1, 1, 10),
@@ -77,7 +79,7 @@ export function buildLmuProPresetsForTrackAndCar(
     diffPowerPct: clamp(base.diffPowerPct + 6, 20, 80),
     diffCoastPct: clamp(base.diffCoastPct + 4, 25, 80),
     tcLevel: clamp(base.tcLevel + 2, 1, 10),
-    absLevel: !isGt3 ? 0 : clamp(base.absLevel + 2, 0, 10),
+    absLevel: classRules.hasAbs ? clamp(base.absLevel + 2, 0, 10) : 0,
     coldPsi: {
       fl: round1(base.coldPsi.fl + 0.3),
       fr: round1(base.coldPsi.fr + 0.3),
@@ -89,8 +91,8 @@ export function buildLmuProPresetsForTrackAndCar(
   // 2. Pro Qualifying Attack
   const qualiSetup = cloneSetup(base, {
     brakeBiasPct: round1(clamp(base.brakeBiasPct + 0.4, 50.0, 62.0)),
-    brakeMigrationPct: isGt3 ? 0 : round1(clamp(base.brakeMigrationPct - 0.3, -2, 4)),
-    frontWingDeg: isGt3 ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f + 0.4, 0, 10)),
+    brakeMigrationPct: classRules.hasBrakeMigration ? round1(clamp(base.brakeMigrationPct - 0.3, -2, 4)) : 0,
+    frontWingDeg: isGt ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f + 0.4, 0, 10)),
     rearWingDeg: round1(clamp(base.rearWingDeg + wingShift.r - 0.5, 0.5, 14)),
     frontArbClicks: clamp(base.frontArbClicks + 1, 1, 10),
     rearArbClicks: clamp(base.rearArbClicks + 1, 1, 10),
@@ -102,7 +104,7 @@ export function buildLmuProPresetsForTrackAndCar(
     diffPowerPct: clamp(base.diffPowerPct - 4, 20, 80),
     diffCoastPct: clamp(base.diffCoastPct - 8, 25, 80),
     tcLevel: clamp(base.tcLevel - 1, 1, 10),
-    absLevel: !isGt3 ? 0 : clamp(base.absLevel - 1, 0, 10),
+    absLevel: classRules.hasAbs ? clamp(base.absLevel - 1, 0, 10) : 0,
     coldPsi: {
       fl: round1(base.coldPsi.fl - 0.4),
       fr: round1(base.coldPsi.fr - 0.4),
@@ -120,8 +122,8 @@ export function buildLmuProPresetsForTrackAndCar(
   // 3. Trail-Brake Rotation Spec
   const trailSetup = cloneSetup(base, {
     brakeBiasPct: round1(clamp(base.brakeBiasPct - 1.2, 49.5, 61.0)),
-    brakeMigrationPct: isGt3 ? 0 : round1(clamp(base.brakeMigrationPct + 0.8, -2, 4.5)),
-    frontWingDeg: isGt3 ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f + 0.5, 0, 10)),
+    brakeMigrationPct: classRules.hasBrakeMigration ? round1(clamp(base.brakeMigrationPct + 0.8, -2, 4.5)) : 0,
+    frontWingDeg: isGt ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f + 0.5, 0, 10)),
     rearWingDeg: round1(clamp(base.rearWingDeg + wingShift.r, 0.5, 14)),
     frontArbClicks: clamp(base.frontArbClicks - 1, 1, 10),
     rearArbClicks: clamp(base.rearArbClicks + 1, 1, 10),
@@ -133,14 +135,14 @@ export function buildLmuProPresetsForTrackAndCar(
     diffPowerPct: clamp(base.diffPowerPct, 20, 80),
     diffCoastPct: clamp(base.diffCoastPct - 10, 22, 80),
     tcLevel: clamp(base.tcLevel, 1, 10),
-    absLevel: !isGt3 ? 0 : clamp(base.absLevel, 0, 10),
+    absLevel: classRules.hasAbs ? clamp(base.absLevel, 0, 10) : 0,
   });
 
   // 4. High-Speed & Kerb Stability
   const kerbStabilitySetup = cloneSetup(base, {
     brakeBiasPct: round1(clamp(base.brakeBiasPct - 0.4, 50.0, 61.5)),
-    brakeMigrationPct: isGt3 ? 0 : round1(clamp(base.brakeMigrationPct + 0.3, -2, 4)),
-    frontWingDeg: isGt3 ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f, 0, 10)),
+    brakeMigrationPct: classRules.hasBrakeMigration ? round1(clamp(base.brakeMigrationPct + 0.3, -2, 4)) : 0,
+    frontWingDeg: isGt ? base.frontWingDeg : round1(clamp(base.frontWingDeg + wingShift.f, 0, 10)),
     rearWingDeg: round1(clamp(base.rearWingDeg + wingShift.r + 1.0, 0.5, 14)),
     frontArbClicks: clamp(base.frontArbClicks - 1, 1, 10),
     rearArbClicks: clamp(base.rearArbClicks - 2, 1, 10),
@@ -152,7 +154,7 @@ export function buildLmuProPresetsForTrackAndCar(
     diffPowerPct: clamp(base.diffPowerPct + 8, 20, 80),
     diffCoastPct: clamp(base.diffCoastPct + 2, 25, 80),
     tcLevel: clamp(base.tcLevel + 1, 1, 10),
-    absLevel: !isGt3 ? 0 : clamp(base.absLevel + 1, 0, 10),
+    absLevel: classRules.hasAbs ? clamp(base.absLevel + 1, 0, 10) : 0,
   });
 
   return [
@@ -228,6 +230,7 @@ export function recommendLmuPresets(
     4;
 
   const { habits, isNewToGame, skillTier, primaryGoal } = driverProfile;
+  const classRules = getLmuCarClassRules(car.carClass);
 
   const scored: LmuPresetRecommendation[] = presets.map((preset) => {
     let score = 58;
@@ -243,9 +246,11 @@ export function recommendLmuPresets(
         score += 14;
         estGain += 0.22;
         reasons.push(
-          car.carClass === 'LMGT3'
+          classRules.hasAbs
             ? `Detected ${habits.lockupCount} front lockups — shifts bias rearward and raises ABS/TC buffer.`
-            : `Detected ${habits.lockupCount} front lockups — shifts bias rearward and adds brake migration/TC buffer.`
+            : classRules.hasBrakeMigration
+              ? `Detected ${habits.lockupCount} front lockups — shifts bias rearward and adds brake migration/TC buffer.`
+              : `Detected ${habits.lockupCount} front lockups — shifts brake bias rearward and raises TC buffer.`
         );
       }
       if (habits.lateBrakeCount >= 2 || lateBrakeCorners.length >= 2) {
@@ -284,7 +289,7 @@ export function recommendLmuPresets(
       if (isNewToGame || habits.lockupCount >= 3 || habits.exitSnapCount >= 3) {
         score -= 22;
         reasons.push(
-          car.carClass === 'LMGT3'
+          classRules.hasAbs
             ? 'Higher risk: demands clean trail-brake modulation without relying on high TC/ABS.'
             : 'Higher risk: demands clean trail-brake modulation without relying on high TC.'
         );

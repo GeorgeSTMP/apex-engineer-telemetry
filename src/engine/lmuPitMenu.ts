@@ -69,16 +69,21 @@ function isRepairCategory(name: string): boolean {
   return /\b(repair|damage|body)\b/i.test(name);
 }
 
+function isVirtualEnergyCategory(name: string): boolean {
+  if (!name || isBrakeReplaceCategory(name)) return false;
+  return /\b(virtual\s*energy|ve\s*target|ve\b|energy\s*tank|energy)\b/i.test(name);
+}
+
 /**
  * Pure mapper that updates LMU's /rest/garage/PitMenu/receivePitMenu structure
- * to pre-select tires (No Change / Fronts / 4x Compound) and Repairs while
- * leaving Brake replacement & unrelated items untouched.
+ * to pre-select tires (No Change / Fronts / 4x Compound), Repairs, and
+ * Hypercar Virtual Energy % while leaving Brake replacement & unrelated items untouched.
  */
 export function applyTirePlanToLmuPitMenu(
   pitMenuRaw: unknown,
   plan: Pick<
     PitMfdSyncRequest,
-    'tireAction' | 'tireCompound' | 'repairsRecommended' | 'pitTireCallHeadline'
+    'carClass' | 'virtualEnergyTargetPct' | 'tireAction' | 'tireCompound' | 'repairsRecommended' | 'pitTireCallHeadline'
   >
 ): LmuPitMenuApplyResult {
   let wrapperKey: 'pitMenu' | 'items' | null = null;
@@ -108,6 +113,14 @@ export function applyTirePlanToLmuPitMenu(
 
   let changedCount = 0;
   const matchedCategories: string[] = [];
+  const wantsVirtualEnergy =
+    plan.carClass === 'Hypercar' &&
+    typeof plan.virtualEnergyTargetPct === 'number' &&
+    Number.isFinite(plan.virtualEnergyTargetPct) &&
+    plan.virtualEnergyTargetPct > 0;
+  const targetVeRounded = wantsVirtualEnergy
+    ? Math.max(10, Math.min(100, Math.round(plan.virtualEnergyTargetPct!)))
+    : 100;
 
   const nextList = list.map((rawCat) => {
     if (!rawCat || typeof rawCat !== 'object') return rawCat;
@@ -132,6 +145,39 @@ export function applyTirePlanToLmuPitMenu(
             new RegExp(`\\b${plan.tireCompound}\\b`, 'i').test(txt)
           );
 
+      if (targetIdx >= 0) {
+        matchedCategories.push(name);
+        if (cat.currentSetting !== targetIdx) {
+          cat.currentSetting = targetIdx;
+          changedCount += 1;
+        }
+      }
+      return cat;
+    }
+
+    if (wantsVirtualEnergy && isVirtualEnergyCategory(name)) {
+      // Try exact target % (e.g. "100%" or "100"), then closest numeric option, then "Full"/"Max"
+      let targetIdx = findSettingIndex(
+        opts,
+        (txt) => new RegExp(`^\\s*${targetVeRounded}\\s*%?$`, 'i').test(txt)
+      );
+      if (targetIdx < 0) {
+        let bestDist = Infinity;
+        for (let i = 0; i < opts.length; i++) {
+          const m = getOptionText(opts[i]).match(/(\d+(?:\.\d+)?)\s*%?/);
+          if (m) {
+            const val = Number(m[1]);
+            const dist = Math.abs(val - targetVeRounded);
+            if (dist < bestDist) {
+              bestDist = dist;
+              targetIdx = i;
+            }
+          }
+        }
+      }
+      if (targetIdx < 0 && targetVeRounded >= 95) {
+        targetIdx = findSettingIndex(opts, (txt) => /\b(full|max|100)\b/i.test(txt));
+      }
       if (targetIdx >= 0) {
         matchedCategories.push(name);
         if (cat.currentSetting !== targetIdx) {
@@ -180,12 +226,13 @@ export function applyTirePlanToLmuPitMenu(
       ? { ...(pitMenuRaw as Record<string, unknown>), [wrapperKey]: nextList }
       : nextList;
 
+  const veSummary = wantsVirtualEnergy ? ` + ${targetVeRounded}% VE` : '';
   const summary =
     matchedCategories.length === 0
       ? 'Connected to LMU PitMenu, but no matching tire categories were found in current screen.'
       : changedCount === 0
-        ? `LMU Pit MFD already pre-selected to ${plan.pitTireCallHeadline}.`
-        : `Pre-selected ${plan.pitTireCallHeadline}${plan.repairsRecommended ? ' + Repairs ON' : ''} in LMU Pit MFD (${matchedCategories.join(', ')}).`;
+        ? `LMU Pit MFD already pre-selected to ${plan.pitTireCallHeadline}${veSummary}.`
+        : `Pre-selected ${plan.pitTireCallHeadline}${veSummary}${plan.repairsRecommended ? ' + Repairs ON' : ''} in LMU Pit MFD (${matchedCategories.join(', ')}).`;
 
   return {
     updatedMenu,

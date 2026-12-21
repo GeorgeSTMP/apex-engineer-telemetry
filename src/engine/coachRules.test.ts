@@ -1107,5 +1107,68 @@ test('LMU gameplay flow: pit limiter speeding, in-pit suppression, green flag st
   assert.match(closingRes.callout.message, /Closing fast on P2 #83/i);
 });
 
+test('Weather crossover alerts fire urgently on sudden rain onset and when racing line dries for slicks', () => {
+  const track = TRACKS[0];
+  const car = CARS[0];
+
+  const prevDry = makeFrame({
+    timestampMs: 500000,
+    lapDistPct: 0.35,
+    rainIntensityPct: 0,
+    trackWetnessPct: 4,
+  });
+  const rainOnset = makeFrame({
+    timestampMs: 501000,
+    lapDistPct: 0.36,
+    rainIntensityPct: 55,
+    trackWetnessPct: 48,
+  });
+
+  const wetAlert = evaluateLiveTelemetry(
+    rainOnset,
+    prevDry,
+    track,
+    null,
+    null,
+    { ...defaultSettings, preCornerCuesEnabled: false },
+    createInitialCooldowns(),
+    undefined,
+    car,
+    { sessionType: 'race' }
+  );
+  assert.ok(wetAlert.callout);
+  assert.equal(wetAlert.callout.severity, 'urgent');
+  assert.match(wetAlert.callout.message, /Wet tires|rain/i);
+
+  const prevWet = makeFrame({
+    timestampMs: 520000,
+    lapDistPct: 0.4,
+    rainIntensityPct: 8,
+    trackWetnessPct: 28,
+  });
+  const dryingTrack = makeFrame({
+    timestampMs: 521000,
+    lapDistPct: 0.41,
+    rainIntensityPct: 0,
+    trackWetnessPct: 12,
+  });
+
+  const dryAlert = evaluateLiveTelemetry(
+    dryingTrack,
+    prevWet,
+    track,
+    null,
+    null,
+    { ...defaultSettings, preCornerCuesEnabled: false },
+    createInitialCooldowns(),
+    undefined,
+    car,
+    { sessionType: 'race' }
+  );
+  assert.ok(dryAlert.callout);
+  assert.match(dryAlert.callout.message, /slicks|drying/i);
+});
+
+
 
 

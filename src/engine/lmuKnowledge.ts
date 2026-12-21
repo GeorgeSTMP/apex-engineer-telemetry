@@ -1,6 +1,6 @@
-import type { RadioProtocol, SimSessionType } from '../types/telemetry';
+import type { CarClass, RadioProtocol, SimSessionType } from '../types/telemetry';
 
-export type LmuCarClass = 'Hypercar' | 'LMP2' | 'LMGT3';
+export type LmuCarClass = CarClass;
 
 export interface LmuCarClassRules {
   carClass: LmuCarClass;
@@ -9,6 +9,7 @@ export interface LmuCarClassRules {
   hasHybridBattery: boolean;
   hasBrakeMigration: boolean;
   hasDualTractionControl: boolean;
+  hasAdjustableFrontWing: boolean;
   optimalTireTempRangeC: [number, number];
   lockupPreventionRule: string;
   stintEnergyRule: string;
@@ -22,6 +23,7 @@ export const LMU_CAR_CLASS_RULES: Record<LmuCarClass, LmuCarClassRules> = {
     hasHybridBattery: true,
     hasBrakeMigration: true,
     hasDualTractionControl: true,
+    hasAdjustableFrontWing: true,
     optimalTireTempRangeC: [78, 98],
     lockupPreventionRule:
       'NO ABS on Hypercar (LMH/LMDh). Fix front lockups ONLY via Brake Bias rearward (-0.5% to -1.5%), Brake Migration forward/bleed, and progressive pedal release — NEVER recommend ABS.',
@@ -35,11 +37,26 @@ export const LMU_CAR_CLASS_RULES: Record<LmuCarClass, LmuCarClassRules> = {
     hasHybridBattery: false,
     hasBrakeMigration: true,
     hasDualTractionControl: true,
+    hasAdjustableFrontWing: true,
     optimalTireTempRangeC: [78, 95],
     lockupPreventionRule:
       'NO ABS on LMP2 (Oreca 07 Gibson). Fix lockups via Brake Bias rearward, Brake Migration, and threshold pedal bleed — NEVER recommend ABS.',
     stintEnergyRule:
       'Pure fuel-limited stint (no Virtual Energy tank, no hybrid). Manage lift-and-coast for stint length.',
+  },
+  LMP3: {
+    carClass: 'LMP3',
+    hasAbs: false,
+    hasVirtualEnergy: false,
+    hasHybridBattery: false,
+    hasBrakeMigration: false,
+    hasDualTractionControl: true,
+    hasAdjustableFrontWing: true,
+    optimalTireTempRangeC: [76, 94],
+    lockupPreventionRule:
+      'NO ABS on LMP3 prototypes. Fix front lockups via Brake Bias rearward and smooth trail-brake release — NEVER recommend ABS.',
+    stintEnergyRule:
+      'Fuel-limited ELMS stint (no Virtual Energy, no hybrid). Focus on carrying high apex aero speed cleanly around GT traffic.',
   },
   LMGT3: {
     carClass: 'LMGT3',
@@ -48,23 +65,109 @@ export const LMU_CAR_CLASS_RULES: Record<LmuCarClass, LmuCarClassRules> = {
     hasHybridBattery: false,
     hasBrakeMigration: false,
     hasDualTractionControl: true,
+    hasAdjustableFrontWing: false,
     optimalTireTempRangeC: [75, 92],
     lockupPreventionRule:
       'LMGT3 HAS adjustable ABS (Map 1-10) plus TC1/TC2 and Brake Bias. Higher ABS protects cold or bumpy braking zones; lower ABS gives shorter dry threshold stops.',
     stintEnergyRule:
       'Fuel-limited stint (no Virtual Energy). Manage TC1 power cut and TC2 slip for rear tire life.',
   },
+  GTE: {
+    carClass: 'GTE',
+    hasAbs: false,
+    hasVirtualEnergy: false,
+    hasHybridBattery: false,
+    hasBrakeMigration: false,
+    hasDualTractionControl: true,
+    hasAdjustableFrontWing: false,
+    optimalTireTempRangeC: [78, 95],
+    lockupPreventionRule:
+      'NO ABS on GTE (2023 WEC cars: RSR-19, 488 GTE Evo, C8.R, Vantage GTE). Fix front lockups via Brake Bias rearward and threshold pedal bleed — NEVER recommend ABS.',
+    stintEnergyRule:
+      'Pure fuel-limited stint (no Virtual Energy, no ABS). Higher aero/power than LMGT3 — manage TC and cold-tire braking carefully.',
+  },
 };
 
 export function normalizeCarClass(raw?: string | null): LmuCarClass {
   const s = (raw ?? '').trim().toLowerCase();
+  if (
+    s.includes('lmp3') ||
+    s.includes('ligier') ||
+    s.includes('duqueine') ||
+    s.includes('ginetta') ||
+    s.includes('adess')
+  ) {
+    return 'LMP3';
+  }
   if (s.includes('lmp2') || s.includes('oreca')) return 'LMP2';
-  if (s.includes('gt3') || s.includes('gte')) return 'LMGT3';
+  if (
+    s.includes('gte') ||
+    s.includes('rsr') ||
+    s.includes('488') ||
+    s.includes('c8.r') ||
+    s.includes('c8r')
+  ) {
+    return 'GTE';
+  }
+  if (s.includes('gt3') || s.includes('lmgt3')) return 'LMGT3';
   return 'Hypercar';
 }
 
 export function getLmuCarClassRules(rawClass?: string | null): LmuCarClassRules {
   return LMU_CAR_CLASS_RULES[normalizeCarClass(rawClass)];
+}
+
+export interface ClassFuelConfig {
+  tankCapacityLiters: number;
+  startFuelLiters: number;
+  burnRefLongLiters: number;
+  burnRefShortLiters: number;
+  veBurnRefLongPct?: number;
+  veBurnRefShortPct?: number;
+}
+
+export function getClassFuelConfig(rawClass?: string | null): ClassFuelConfig {
+  const cls = normalizeCarClass(rawClass);
+  switch (cls) {
+    case 'Hypercar':
+      return {
+        tankCapacityLiters: 90,
+        startFuelLiters: 64,
+        burnRefLongLiters: 5.8,
+        burnRefShortLiters: 3.2,
+        veBurnRefLongPct: 11.2,
+        veBurnRefShortPct: 7.8,
+      };
+    case 'LMP2':
+      return {
+        tankCapacityLiters: 75,
+        startFuelLiters: 54,
+        burnRefLongLiters: 5.1,
+        burnRefShortLiters: 2.8,
+      };
+    case 'LMP3':
+      return {
+        tankCapacityLiters: 100,
+        startFuelLiters: 52,
+        burnRefLongLiters: 4.6,
+        burnRefShortLiters: 2.5,
+      };
+    case 'GTE':
+      return {
+        tankCapacityLiters: 95,
+        startFuelLiters: 56,
+        burnRefLongLiters: 4.5,
+        burnRefShortLiters: 2.5,
+      };
+    case 'LMGT3':
+    default:
+      return {
+        tankCapacityLiters: 105,
+        startFuelLiters: 58,
+        burnRefLongLiters: 4.4,
+        burnRefShortLiters: 2.4,
+      };
+  }
 }
 
 export interface VoiceProfileMeta {
@@ -138,7 +241,7 @@ export function buildLmuSessionPhaseRule(sessionPhase?: SimSessionType | string 
     case 'warmup':
       return 'CURRENT PHASE — WARMUP: Verify full-tank race brake bias, traction maps, cold-tire T1 turn-in balance, and pre-set Pit MFD strategy before the race grid.';
     case 'race':
-      return 'CURRENT PHASE — RACE: Rolling/formation start runs by class order (Hypercar -> LMP2 -> LMGT3) — weave gently under ~50°C and drag brakes/throttle progressively above ~50°C, no passing in class before green S/F line. Manage Fuel & Virtual Energy, pit limiter before white line, MFD 2-tire (~7s) vs 4-tire (~12s) + repair toggle OFF unless structural damage, track-limit penalty points, and multiclass blue flags.';
+      return 'CURRENT PHASE — RACE: Rolling/formation start runs by class order (Hypercar -> LMP2 -> LMP3 -> GTE / LMGT3) — weave gently under ~50°C and drag brakes/throttle progressively above ~50°C, no passing in class before green S/F line. Manage Fuel & Virtual Energy, pit limiter before white line, MFD 2-tire (~7s) vs 4-tire (~12s) + repair toggle OFF unless structural damage, track-limit penalty points, and multiclass blue flags.';
     default:
       return 'WEEKEND FLOW: Respect Practice, Qualifying (cold out-lap, no tire warmers), Formation/Rolling Start, Pit MFD (fuel + VE%, 2 vs 4 tires, repairs OFF if unnecessary, pit limiter), Track Limits, and Multiclass Traffic.';
   }
@@ -164,7 +267,7 @@ export function buildLmuSystemKnowledgeBlock(params: {
     `3. TIRES (NO TIRE WARMERS): LMU starts on cold slicks (~50°C). Do not push 100% into Turn 1 on an out-lap or race start. Optimal core window for ${rules.carClass} is ${rules.optimalTireTempRangeC[0]}–${rules.optimalTireTempRangeC[1]}°C. Under 50°C gentle weaving helps; above 50°C use heavy braking/acceleration loading.`,
     `4. PIT STOP & MFD FLOW: Always configure fuel + Virtual Energy (for Hypercar), tire swap (2 fronts ~7s vs 4 tires ~12s), and turn bodywork repair OFF unless structural aero/suspension damage in the Pit MFD BEFORE entering pit lane. Engage pit speed limiter before the white entry line and hit the exact pit stall box.`,
     `5. TRACK LIMITS & FLAGS: Off-tracks accumulate penalty points leading to a Drive-Through or time penalty — cut throttle cleanly if running wide. Under Full Course Yellow / slow car ahead, respect speed delta.`,
-    `6. MULTICLASS RACECRAFT (Hypercar > LMP2 > LMGT3): Faster prototypes pass off-line cleanly; slower LMGT3/LMP2 cars MUST stay on the predictable racing line (never swerve suddenly to yield).`,
+    `6. MULTICLASS RACECRAFT (Hypercar > LMP2 > LMP3 > GTE / LMGT3): Faster prototypes pass off-line cleanly; slower GT/LMP3/LMP2 cars MUST stay on the predictable racing line (never swerve suddenly to yield).`,
     buildLmuSessionPhaseRule(params.sessionPhase),
   ].join(' ');
 }

@@ -16,6 +16,7 @@ import type {
   TrackCondition,
   TrackProfile,
 } from '../types/telemetry';
+import { getLmuCarClassRules } from './lmuKnowledge';
 
 export const HANDLING_SYMPTOMS: Array<{
   id: HandlingSymptom;
@@ -76,6 +77,7 @@ export function diagnoseAndRecommendSetup(
 
   switch (symptom) {
     case 'late_brake_lockup': {
+      const classRules = getLmuCarClassRules(car.carClass);
       const targetBias = Math.round(clamp(setup.brakeBiasPct - 1.4, 49.0, 62.0) * 10) / 10;
       const targetMigration = Math.round(clamp(setup.brakeMigrationPct + 0.6, -3.0, 4.0) * 10) / 10;
       const targetAbs = Math.min(8, setup.absLevel + 1);
@@ -88,7 +90,7 @@ export function diagnoseAndRecommendSetup(
         reason: 'Shifts braking load rearward to relieve overloaded front tires at peak pressure.',
         numericTarget: targetBias,
       });
-      if (car.carClass !== 'LMGT3') {
+      if (classRules.hasBrakeMigration) {
         adjustments.push({
           parameterKey: 'brakeMigrationPct',
           parameterLabel: 'Brake Migration',
@@ -98,7 +100,7 @@ export function diagnoseAndRecommendSetup(
           reason: 'Moves bias forward only at high aero downforce, then bleeds rearward into apex.',
           numericTarget: targetMigration,
         });
-      } else {
+      } else if (classRules.hasAbs) {
         adjustments.push({
           parameterKey: 'absLevel',
           parameterLabel: 'ABS Map',
@@ -155,20 +157,21 @@ export function diagnoseAndRecommendSetup(
     }
 
     case 'mid_corner_understeer': {
+      const classRules = getLmuCarClassRules(car.carClass);
       const targetRearArb = Math.min(10, setup.rearArbClicks + 1);
       const targetFrontWing = Math.round((setup.frontWingDeg + 0.5) * 10) / 10;
       const targetPreload = Math.max(20, setup.diffPreloadNm - 10);
-      adjustments.push(
-        {
-          parameterKey: 'rearArbClicks',
-          parameterLabel: 'Rear Anti-Roll Bar',
-          currentValue: `${setup.rearArbClicks} clicks`,
-          recommendedValue: `${targetRearArb} clicks`,
-          deltaLabel: '+1 click',
-          reason: 'Transfers lateral load toward the rear axle mid-corner, helping the nose stay tucked on the apex.',
-          numericTarget: targetRearArb,
-        },
-        {
+      adjustments.push({
+        parameterKey: 'rearArbClicks',
+        parameterLabel: 'Rear Anti-Roll Bar',
+        currentValue: `${setup.rearArbClicks} clicks`,
+        recommendedValue: `${targetRearArb} clicks`,
+        deltaLabel: '+1 click',
+        reason: 'Transfers lateral load toward the rear axle mid-corner, helping the nose stay tucked on the apex.',
+        numericTarget: targetRearArb,
+      });
+      if (classRules.hasAdjustableFrontWing) {
+        adjustments.push({
           parameterKey: 'frontWingDeg',
           parameterLabel: 'Front Wing / Diveplane',
           currentValue: `${setup.frontWingDeg.toFixed(1)}°`,
@@ -176,17 +179,17 @@ export function diagnoseAndRecommendSetup(
           deltaLabel: '+0.5°',
           reason: 'Shifts aerodynamic balance forward for medium-speed sustained corners.',
           numericTarget: targetFrontWing,
-        },
-        {
-          parameterKey: 'diffPreloadNm',
-          parameterLabel: 'Diff Preload',
-          currentValue: `${setup.diffPreloadNm} Nm`,
-          recommendedValue: `${targetPreload} Nm`,
-          deltaLabel: '-10 Nm',
-          reason: 'Reduces static locking torque at low-load transition between braking and throttle.',
-          numericTarget: targetPreload,
-        }
-      );
+        });
+      }
+      adjustments.push({
+        parameterKey: 'diffPreloadNm',
+        parameterLabel: 'Diff Preload',
+        currentValue: `${setup.diffPreloadNm} Nm`,
+        recommendedValue: `${targetPreload} Nm`,
+        deltaLabel: '-10 Nm',
+        reason: 'Reduces static locking torque at low-load transition between braking and throttle.',
+        numericTarget: targetPreload,
+      });
       summary = `Adding rear roll stiffness and 10 Nm less preload eliminates mid-corner push without sacrificing straight-line speed.`;
       drivingTip = 'Wait an extra car length before picking up maintenance throttle so the front stays loaded.';
       estimatedGainSec = 0.31;
@@ -370,17 +373,22 @@ export function exportSetupToLmuText(
   car: CarProfile,
   track: TrackProfile
 ): string {
+  const classRules = getLmuCarClassRules(car.carClass);
   return [
     `// ApexEngineer Setup Export for ${car.name} @ ${track.name}`,
     `VehicleClassSetting="${car.carClass}"`,
     `[GENERAL]`,
     `BrakeBiasSetting=${setup.brakeBiasPct.toFixed(1)}%`,
-    `BrakeMigrationSetting=${setup.brakeMigrationPct.toFixed(1)}%`,
+    classRules.hasBrakeMigration
+      ? `BrakeMigrationSetting=${setup.brakeMigrationPct.toFixed(1)}%`
+      : `BrakeMigrationSetting=N/A (Not on ${car.carClass})`,
     `TractionControlSetting=${setup.tcLevel}`,
-    car.carClass === 'LMGT3' ? `ABSSetting=${setup.absLevel}` : `ABSSetting=N/A (No ABS on ${car.carClass})`,
-    ...(car.carClass === 'Hypercar' ? [`VirtualEnergyPitTarget=100%`] : []),
+    classRules.hasAbs ? `ABSSetting=${setup.absLevel}` : `ABSSetting=N/A (No ABS on ${car.carClass})`,
+    ...(classRules.hasVirtualEnergy ? [`VirtualEnergyPitTarget=100%`] : []),
     `[AERO]`,
-    `FrontWingSetting=${setup.frontWingDeg.toFixed(1)} deg`,
+    classRules.hasAdjustableFrontWing
+      ? `FrontWingSetting=${setup.frontWingDeg.toFixed(1)} deg`
+      : `FrontWingSetting=Fixed (Not adjustable on ${car.carClass})`,
     `RearWingSetting=${setup.rearWingDeg.toFixed(1)} deg`,
     `[CHASSIS]`,
     `FrontAntiSwaySetting=${setup.frontArbClicks} clicks`,
@@ -401,6 +409,146 @@ export function exportSetupToLmuText(
     `FrontCamber=${setup.camberDeg.fl.toFixed(1)} deg`,
     `RearCamber=${setup.camberDeg.rl.toFixed(1)} deg`,
   ].join('\n');
+}
+
+/**
+ * Parses an LMU / ApexEngineer `.svm` setup file into a strongly-typed, class-legal CarSetup.
+ */
+export function parseLmuSvmToSetup(
+  svmText: string,
+  baseSetup: CarSetup,
+  car: CarProfile
+): { setup: CarSetup; matchedKeys: string[] } {
+  const classRules = getLmuCarClassRules(car.carClass);
+  const next: CarSetup = {
+    ...baseSetup,
+    coldPsi: { ...baseSetup.coldPsi },
+    camberDeg: { ...baseSetup.camberDeg },
+  };
+  const matchedKeys: string[] = [];
+
+  const extractNumber = (raw: string): number | null => {
+    const cleaned = raw.trim();
+    if (!cleaned || /n\/a|fixed/i.test(cleaned)) return null;
+    const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+    if (!match) return null;
+    const n = Number(match[0]);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  for (const line of (svmText || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('[') || trimmed.startsWith(';')) {
+      continue;
+    }
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const rawKey = trimmed.slice(0, eqIdx).trim();
+    const rawVal = trimmed.slice(eqIdx + 1).trim();
+    const num = extractNumber(rawVal);
+    if (num === null) continue;
+
+    switch (rawKey) {
+      case 'BrakeBiasSetting':
+        next.brakeBiasPct = Math.round(clamp(num, 48.0, 64.0) * 10) / 10;
+        matchedKeys.push('brakeBiasPct');
+        break;
+      case 'BrakeMigrationSetting':
+        if (classRules.hasBrakeMigration) {
+          next.brakeMigrationPct = Math.round(clamp(num, -5.0, 5.0) * 10) / 10;
+          matchedKeys.push('brakeMigrationPct');
+        }
+        break;
+      case 'TractionControlSetting':
+        next.tcLevel = Math.round(clamp(num, 1, 10));
+        matchedKeys.push('tcLevel');
+        break;
+      case 'ABSSetting':
+        if (classRules.hasAbs) {
+          next.absLevel = Math.round(clamp(num, 1, 10));
+          matchedKeys.push('absLevel');
+        }
+        break;
+      case 'FrontWingSetting':
+        if (classRules.hasAdjustableFrontWing) {
+          next.frontWingDeg = Math.round(clamp(num, 0, 10) * 2) / 2;
+          matchedKeys.push('frontWingDeg');
+        }
+        break;
+      case 'RearWingSetting':
+        next.rearWingDeg = Math.round(clamp(num, 0, 14) * 2) / 2;
+        matchedKeys.push('rearWingDeg');
+        break;
+      case 'FrontAntiSwaySetting':
+        next.frontArbClicks = Math.round(clamp(num, 1, 10));
+        matchedKeys.push('frontArbClicks');
+        break;
+      case 'RearAntiSwaySetting':
+        next.rearArbClicks = Math.round(clamp(num, 1, 10));
+        matchedKeys.push('rearArbClicks');
+        break;
+      case 'FrontRideHeight':
+        next.frontRideHeightMm = Math.round(clamp(num, 35, 80));
+        matchedKeys.push('frontRideHeightMm');
+        break;
+      case 'RearRideHeight':
+        next.rearRideHeightMm = Math.round(clamp(num, 40, 90));
+        matchedKeys.push('rearRideHeightMm');
+        break;
+      case 'FrontSpringRate':
+        next.frontSpringRateNmm = Math.round(clamp(num, 100, 260) / 5) * 5;
+        matchedKeys.push('frontSpringRateNmm');
+        break;
+      case 'RearSpringRate':
+        next.rearSpringRateNmm = Math.round(clamp(num, 100, 260) / 5) * 5;
+        matchedKeys.push('rearSpringRateNmm');
+        break;
+      case 'DiffPreload':
+        next.diffPreloadNm = Math.round(clamp(num, 10, 150) / 5) * 5;
+        matchedKeys.push('diffPreloadNm');
+        break;
+      case 'DiffPower':
+        next.diffPowerPct = Math.round(clamp(num, 15, 85));
+        matchedKeys.push('diffPowerPct');
+        break;
+      case 'DiffCoast':
+        next.diffCoastPct = Math.round(clamp(num, 15, 85));
+        matchedKeys.push('diffCoastPct');
+        break;
+      case 'FrontLeftPressure':
+        next.coldPsi.fl = Math.round(clamp(num, 20.0, 31.0) * 10) / 10;
+        matchedKeys.push('coldPsi.fl');
+        break;
+      case 'FrontRightPressure':
+        next.coldPsi.fr = Math.round(clamp(num, 20.0, 31.0) * 10) / 10;
+        matchedKeys.push('coldPsi.fr');
+        break;
+      case 'RearLeftPressure':
+        next.coldPsi.rl = Math.round(clamp(num, 20.0, 31.0) * 10) / 10;
+        matchedKeys.push('coldPsi.rl');
+        break;
+      case 'RearRightPressure':
+        next.coldPsi.rr = Math.round(clamp(num, 20.0, 31.0) * 10) / 10;
+        matchedKeys.push('coldPsi.rr');
+        break;
+      case 'FrontCamber': {
+        const cam = Math.round(clamp(num, -4.5, -1.2) * 10) / 10;
+        next.camberDeg.fl = cam;
+        next.camberDeg.fr = cam;
+        matchedKeys.push('camberDeg.front');
+        break;
+      }
+      case 'RearCamber': {
+        const cam = Math.round(clamp(num, -4.5, -0.8) * 10) / 10;
+        next.camberDeg.rl = cam;
+        next.camberDeg.rr = cam;
+        matchedKeys.push('camberDeg.rear');
+        break;
+      }
+    }
+  }
+
+  return { setup: next, matchedKeys };
 }
 
 export const DEFAULT_DRIVER_SETUP_INTAKE: DriverSetupIntake = {
@@ -595,17 +743,29 @@ function clampSetupParamValue(
     case 'brakeBiasPct':
       return { target: Math.round(clamp(value, 48.0, 64.0) * 10) / 10, precision: 1, unit: '%' };
     case 'brakeMigrationPct':
-      return { target: Math.round(clamp(value, -5.0, 5.0) * 10) / 10, precision: 1, unit: '%' };
+      return {
+        target: getLmuCarClassRules(car.carClass).hasBrakeMigration
+          ? Math.round(clamp(value, -5.0, 5.0) * 10) / 10
+          : 0,
+        precision: 1,
+        unit: '%',
+      };
     case 'tcLevel':
       return { target: Math.round(clamp(value, 1, 10)), precision: 0, unit: ' step' };
     case 'absLevel':
       return {
-        target: car.carClass === 'LMGT3' ? Math.round(clamp(value, 1, 10)) : 0,
+        target: getLmuCarClassRules(car.carClass).hasAbs ? Math.round(clamp(value, 1, 10)) : 0,
         precision: 0,
         unit: ' step',
       };
     case 'frontWingDeg':
-      return { target: Math.round(clamp(value, 0, 10) * 2) / 2, precision: 1, unit: '°' };
+      return {
+        target: getLmuCarClassRules(car.carClass).hasAdjustableFrontWing
+          ? Math.round(clamp(value, 0, 10) * 2) / 2
+          : 0,
+        precision: 1,
+        unit: '°',
+      };
     case 'rearWingDeg':
       return { target: Math.round(clamp(value, 0, 14) * 2) / 2, precision: 1, unit: '°' };
     case 'frontRideHeightMm':
@@ -820,10 +980,12 @@ export function buildSmartSetupPlan(params: {
         : null;
 
   // 2. Accumulate physics deltas across symptoms + user conditions
+  const classRules = getLmuCarClassRules(car.carClass);
   const deltas = new Map<NumericSetupKey, ParamDeltaBucket>();
   const addDelta = (key: NumericSetupKey, amount: number, reason: string) => {
-    if (key === 'absLevel' && car.carClass !== 'LMGT3') return;
-    if (key === 'brakeMigrationPct' && car.carClass === 'LMGT3') return;
+    if (key === 'absLevel' && !classRules.hasAbs) return;
+    if (key === 'brakeMigrationPct' && !classRules.hasBrakeMigration) return;
+    if (key === 'frontWingDeg' && !classRules.hasAdjustableFrontWing) return;
     const prev = deltas.get(key) ?? { delta: 0, reasons: [] };
     prev.delta += amount;
     if (!prev.reasons.includes(reason)) prev.reasons.push(reason);
@@ -836,13 +998,13 @@ export function buildSmartSetupPlan(params: {
     switch (sym) {
       case 'late_brake_lockup':
         addDelta('brakeBiasPct', -1.2 * sev, 'Relieves overloaded front tires at peak braking pressure.');
-        if (car.carClass !== 'LMGT3') {
+        if (classRules.hasBrakeMigration) {
           addDelta(
             'brakeMigrationPct',
             0.6 * sev,
             'Keeps bias forward at high aero speed and bleeds rearward into the apex.'
           );
-        } else {
+        } else if (classRules.hasAbs) {
           addDelta('absLevel', 1, 'Adds braking safety margin on bumpy entry zones.');
         }
         break;
@@ -888,13 +1050,13 @@ export function buildSmartSetupPlan(params: {
     } else if (cond === 'cool') {
       signals.push({ source: 'conditions', label: 'Cool Track (<22°C)', detail: 'Boosted PSI warmup & aero stability' });
       addDelta('coldPsi', 0.4, 'Helps tires reach target hot PSI on a cool surface.');
-      if (car.carClass === 'LMGT3') addDelta('absLevel', 1, 'Extra ABS cushion on lower-grip cold asphalt.');
+      if (classRules.hasAbs) addDelta('absLevel', 1, 'Extra ABS cushion on lower-grip cold asphalt.');
     } else if (cond === 'damp') {
       signals.push({ source: 'conditions', label: 'Damp Surface', detail: 'Softened ARBs, +2 TC & calmer brake bias' });
       addDelta('rearArbClicks', -1, 'Increases mechanical compliance on damp asphalt.');
       addDelta('tcLevel', 2, 'Prevents sudden wet-kerb wheelspin.');
       addDelta('brakeBiasPct', -0.8, 'Avoids sudden front lockups on low-grip entry.');
-      if (car.carClass === 'LMGT3') addDelta('absLevel', 1, 'Higher ABS protection on damp braking zones.');
+      if (classRules.hasAbs) addDelta('absLevel', 1, 'Higher ABS protection on damp braking zones.');
     }
   };
   applyTrackCondition(intake.trackCondition);
@@ -918,7 +1080,7 @@ export function buildSmartSetupPlan(params: {
     if (feel === 'aggressive_late') {
       signals.push({ source: 'conditions', label: 'Aggressive Braking', detail: 'Rearward bias & migration margin' });
       addDelta('brakeBiasPct', -0.6, 'Matches late, high-peak brake pressure without locking fronts.');
-      if (car.carClass !== 'LMGT3') {
+      if (classRules.hasBrakeMigration) {
         addDelta('brakeMigrationPct', 0.4, 'Automatically shifts bias rearward as speed drops.');
       }
     } else if (feel === 'smooth_early') {
@@ -1084,14 +1246,17 @@ export function sanitizeAiSetupAdjustments(
   const seen = new Set<string>();
   const sanitized: SetupAdjustment[] = [];
 
+  const classRules = getLmuCarClassRules(car.carClass);
+
   for (const item of rawAdjustments) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
     const rawKey = String(obj.parameterKey ?? '').trim();
     if (!VALID_SETUP_KEYS.has(rawKey)) continue;
     const key = rawKey as NumericSetupKey;
-    if (key === 'absLevel' && car.carClass !== 'LMGT3') continue;
-    if (key === 'brakeMigrationPct' && car.carClass === 'LMGT3') continue;
+    if (key === 'absLevel' && !classRules.hasAbs) continue;
+    if (key === 'brakeMigrationPct' && !classRules.hasBrakeMigration) continue;
+    if (key === 'frontWingDeg' && !classRules.hasAdjustableFrontWing) continue;
     if (seen.has(key)) continue;
 
     const rawTarget = Number(obj.numericTarget);

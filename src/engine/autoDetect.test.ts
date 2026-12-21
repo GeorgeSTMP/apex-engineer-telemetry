@@ -56,7 +56,7 @@ test('detectSessionFromTelemetry falls back to track length and car class/RPM wh
     simId: 'acc',
     trackName: 'Unknown Custom Folder',
     trackLengthKm: 5.79,
-    carName: 'Lamborghini Huracan GT3 EVO2',
+    carName: 'Custom Spec GT3 Challenge',
     maxRpm: 8500,
   });
 
@@ -155,5 +155,41 @@ test('all 30 circuits place Start/Finish on a straight and align every Turn onto
         `${track.id} T${corner.number} (${corner.name}) apexPct=${corner.apexPct} sits on a flat straight (bend=${bendDeg.toFixed(1)}deg)`
       );
     }
+  }
+});
+
+test('detectSessionFromTelemetry accurately resolves newly added LMU vehicles across all 5 classes', () => {
+  const cases: Array<{ carName: string; carClass?: string; expectedId: string }> = [
+    { carName: 'Peugeot TotalEnergies 9X8 (2024) #93', expectedId: 'peugeot_9x8_2024' },
+    { carName: 'Peugeot 9X8 2023 Wingless #94', expectedId: 'peugeot_9x8' },
+    { carName: 'Alpine Endurance Team A424 #35', expectedId: 'alpine_a424' },
+    { carName: 'Aston Martin THOR Team Valkyrie AMR-LMH #009', expectedId: 'aston_martin_valkyrie_lmh' },
+    { carName: 'Floyd Vanwall Racing Team Vandervell 680', expectedId: 'vanwall_vandervell_680' },
+    { carName: 'Genesis Magma Racing GMR-001', expectedId: 'genesis_gmr001' },
+    { carName: 'IDEC Sport Oreca 07 Gibson ELMS #28', expectedId: 'oreca_07_lmp2_elms' },
+    { carName: 'Team Virage Ligier JS P325 #1', expectedId: 'ligier_js_p325' },
+    { carName: 'WTM Duqueine D09 LMP3', expectedId: 'duqueine_d09' },
+    { carName: 'Ginetta G61-LT-P325 Evo', expectedId: 'ginetta_g61_lt_p325' },
+    { carName: 'Adess AD25 LMP3', expectedId: 'adess_ad25' },
+    { carName: 'Iron Lynx Lamborghini Huracan LMGT3 Evo2 #60', expectedId: 'lamborghini_huracan_gt3_evo2' },
+    { carName: 'Iron Lynx Mercedes-AMG LMGT3 Evo #61', expectedId: 'mercedes_amg_gt3_evo' },
+    { carName: 'Project 1 Porsche 911 RSR-19 #56', expectedId: 'porsche_911_rsr_19' },
+    { carName: 'Kessel Racing Ferrari 488 GTE Evo #57', expectedId: 'ferrari_488_gte_evo' },
+    { carName: 'Corvette Racing Chevrolet Corvette C8.R #33', expectedId: 'corvette_c8_r' },
+    { carName: 'Northwest AMR Aston Martin Vantage AMR GTE #98', expectedId: 'aston_martin_vantage_gte' },
+  ];
+
+  for (const c of cases) {
+    const res = detectSessionFromTelemetry({
+      simId: 'lmu',
+      trackName: 'Circuit de la Sarthe',
+      carName: c.carName,
+      carClass: c.carClass,
+    });
+    assert.equal(res.car?.id, c.expectedId, `Failed matching "${c.carName}" -> got ${res.car?.id}`);
+    assert.ok(
+      res.carConfidence === 'exact' || res.carConfidence === 'alias',
+      `Unexpected confidence "${res.carConfidence}" for "${c.carName}"`
+    );
   }
 });

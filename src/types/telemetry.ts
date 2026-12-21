@@ -1,8 +1,10 @@
 export type SimGameId = 'lmu' | 'acc' | 'iracing' | 'rf2';
 
+export type CarClass = 'Hypercar' | 'LMP2' | 'LMP3' | 'LMGT3' | 'GTE';
+
 export type SimSessionType = 'practice' | 'qualifying' | 'race' | 'warmup' | 'unknown';
 
-export type AppView = 'pitwall' | 'cockpit' | 'telemetry' | 'bridge';
+export type AppView = 'pitwall' | 'cockpit' | 'telemetry' | 'progress' | 'bridge';
 
 export type CalloutSeverity = 'urgent' | 'warning' | 'coaching' | 'info';
 
@@ -59,6 +61,25 @@ export interface DriverHabitMetrics {
   observedWearPerLapPct?: number;
 }
 
+export interface DriverProgressSnapshot {
+  timestampMs: number;
+  lapNumber: number;
+  trackId: string;
+  carClass: CarClass;
+  avgDeltaSec: number;
+  avgTrailBrakeScore: number;
+  brakingConsistencyPct: number;
+}
+
+export interface DriverClassProfileStats {
+  lapsAnalyzed: number;
+  avgDeltaSec: number;
+  avgTrailBrakeScore: number;
+  lockupCount: number;
+  exitSnapCount: number;
+  brakingConsistencyPct: number;
+}
+
 export interface DriverProfile {
   driverName: string;
   skillTier: DriverSkillTier;
@@ -68,6 +89,8 @@ export interface DriverProfile {
   learnedStrengths: string[];
   learnedWeaknesses: string[];
   cornerMemory?: Record<string, LearnedCornerStats>;
+  historyLog?: DriverProgressSnapshot[];
+  classStats?: Partial<Record<CarClass, DriverClassProfileStats>>;
 }
 
 export interface ElectronicsSuggestion {
@@ -113,7 +136,7 @@ export interface PitStrategyOption {
   id: 'plan_auto' | 'plan_a' | 'plan_b' | 'plan_c';
   code: 'Plan Auto' | 'Plan A' | 'Plan B' | 'Plan C';
   name: string;
-  tag: 'Dynamic AI' | 'Recommended' | 'Undercut' | 'Track Pos' | 'Aggressive' | 'Safe Long' | 'Emergency';
+  tag: 'Dynamic AI' | 'Recommended' | 'Undercut' | 'Track Pos' | 'Aggressive' | 'Safe Long' | 'Emergency' | 'Weather Shift';
   pitRequired: boolean;
   pitLap: number | null;
   pitWindowStartLap: number | null;
@@ -168,6 +191,8 @@ export interface PitStrategyPlan {
   pitLaneLossTotalSec: number;
   rejoinTrafficNote: string;
   learnedAdaptationNote?: string | null;
+  weatherCall?: 'dry' | 'wet_crossover' | 'dry_crossover';
+  trackWetnessPct?: number;
   activeStints: PitStintSegment[];
   strategyOptions: PitStrategyOption[];
 }
@@ -232,6 +257,10 @@ export interface TelemetryFrame {
   posZ?: number;
   playerPosition?: number;
   fieldSize?: number;
+  trackWetnessPct?: number; // 0..100 track surface wetness %
+  rainIntensityPct?: number; // 0..100 active rainfall %
+  ambientTempC?: number;
+  trackTempC?: number;
   sensorCaps?: {
     pedals: boolean;
     tires: boolean;
@@ -262,7 +291,7 @@ export interface OpponentCar {
   id: string;
   carNumber: string;
   driverName: string;
-  carClass: 'Hypercar' | 'LMP2' | 'LMGT3';
+  carClass: CarClass;
   carName: string;
   lapDistPct: number;
   speedKmh: number;
@@ -388,7 +417,7 @@ export interface CarSetup {
 export interface CarProfile {
   id: string;
   name: string;
-  carClass: 'Hypercar' | 'LMP2' | 'LMGT3';
+  carClass: CarClass;
   simSupported: SimGameId[];
   maxRpm: number;
   shiftRpm: number;
@@ -654,7 +683,7 @@ export interface RaceReport {
   trackLengthKm: number;
   carId: string;
   carName: string;
-  carClass: 'Hypercar' | 'LMP2' | 'LMGT3';
+  carClass: CarClass;
   sessionMode: 'live_race' | 'practice_stint';
   sessionType?: SimSessionType;
   lapsCompleted: number;
@@ -697,6 +726,8 @@ export interface RaceReport {
 export interface PitMfdSyncRequest {
   requestId: string;
   createdAtMs: number;
+  carClass?: CarClass;
+  virtualEnergyTargetPct?: number;
   tireAction: 'fuel_only' | 'change_fronts' | 'change_all';
   tireCompound: 'Soft' | 'Medium' | 'Hard' | 'Wet';
   repairsRecommended: boolean;

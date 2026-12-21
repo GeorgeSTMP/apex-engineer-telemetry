@@ -59,10 +59,10 @@ const MODAL_SECTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { id: 'profiles', label: 'Profiles & Alerts', hint: 'Team setups & channels' },
-  { id: 'voice', label: 'Voice', hint: 'Audio & phrasing' },
-  { id: 'frequency', label: 'Frequency', hint: 'Timing & focus' },
-  { id: 'sim_bridge', label: 'Sim Bridge & Lab', hint: 'LMU bridge, pedals & tests' },
+  { id: 'profiles', label: 'Coaching & Alerts', hint: 'Presets & radio cues' },
+  { id: 'voice', label: 'Voice & Audio', hint: 'Mic, speaker & style' },
+  { id: 'frequency', label: 'Pacing', hint: 'Callout timing & focus' },
+  { id: 'sim_bridge', label: 'Connect Sim', hint: 'Game link & pedals' },
 ];
 
 export function EngineerSettingsModal({
@@ -108,13 +108,18 @@ export function EngineerSettingsModal({
       }}
     >
       <div
-        className={`relative flex max-h-[88vh] w-full overflow-hidden rounded-xl border border-border-strong bg-surface shadow-2xl ${
+        className={`relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-white/[0.09] bg-[#0F131C] shadow-2xl sm:max-h-[88vh] sm:flex-row ${
           isSimBridge ? 'max-w-6xl' : 'max-w-5xl'
         }`}
       >
-        <aside className="flex w-40 shrink-0 flex-col border-r border-border bg-canvas-raised p-3 sm:w-52">
-          <div className="px-2 pb-3 pt-1 text-sm font-semibold text-text">System &amp; Settings</div>
-          <nav className="flex flex-col gap-0.5" aria-label="Settings sections">
+        <aside className="flex shrink-0 flex-col border-b border-white/[0.06] bg-[#090C12] px-3 py-3 pr-12 sm:w-56 sm:border-b-0 sm:border-r sm:p-4">
+          <div className="hidden px-2.5 pb-4 pt-1 text-sm font-semibold tracking-tight text-slate-100 sm:block">
+            Settings
+          </div>
+          <nav
+            className="flex flex-row gap-1 overflow-x-auto sm:flex-col sm:overflow-visible"
+            aria-label="Settings sections"
+          >
             {MODAL_SECTIONS.map((sec) => {
               if (sec.id === 'sim_bridge' && !simBridgeProps) return null;
               const active = activeSection === sec.id;
@@ -124,36 +129,34 @@ export function EngineerSettingsModal({
                   type="button"
                   onClick={() => setActiveSection(sec.id)}
                   data-testid={`settings-tab-${sec.id}`}
-                  className={`rounded-md px-2.5 py-2 text-left cursor-pointer ${
+                  className={`shrink-0 rounded-lg px-3 py-2 text-left transition-colors cursor-pointer sm:py-2.5 ${
                     active
-                      ? 'bg-accent-dim text-accent'
-                      : 'text-text-muted hover:bg-surface-hover hover:text-text'
+                      ? 'bg-cyan-500/12 text-cyan-300'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
                   }`}
                 >
-                  <div className="text-xs font-medium">{sec.label}</div>
-                  <div className="text-[10px] text-slate-500">{sec.hint}</div>
+                  <div className={`text-[13px] font-medium whitespace-nowrap ${active ? 'text-cyan-200' : 'text-slate-200'}`}>
+                    {sec.label}
+                  </div>
+                  <div className="mt-0.5 hidden text-[11px] text-slate-500 sm:block">{sec.hint}</div>
                 </button>
               );
             })}
           </nav>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-border px-5 py-2.5">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-              {MODAL_SECTIONS.find((s) => s.id === activeSection)?.label ?? 'Settings'}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close settings"
-              data-testid="close-settings-modal-btn"
-              className="rounded-md p-1.5 text-text-muted hover:bg-surface-hover hover:text-text cursor-pointer"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="overflow-y-auto p-5">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close settings"
+          data-testid="close-settings-modal-btn"
+          className="absolute right-3 top-3 z-20 rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 transition-colors cursor-pointer sm:right-6 sm:top-6"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#0F131C]">
+          <div className="overflow-y-auto px-5 py-5 sm:px-8 sm:py-7">
             {isSimBridge && simBridgeProps ? (
               <SimBridgeView
                 selectedSim={simBridgeProps.selectedSim}

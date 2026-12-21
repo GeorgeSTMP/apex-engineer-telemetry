@@ -101,42 +101,60 @@ const dummyDriverProfile = {
   },
 };
 
-test('All Hypercar and LMP2 profiles strictly have No ABS while LMGT3 profiles have ABS', () => {
+test('Full 34-car LMU roster covers all 5 classes and enforces No-ABS & Brake Migration rules', () => {
   const hypercars = CARS.filter((c) => c.carClass === 'Hypercar');
   const lmp2s = CARS.filter((c) => c.carClass === 'LMP2');
+  const lmp3s = CARS.filter((c) => c.carClass === 'LMP3');
   const gt3s = CARS.filter((c) => c.carClass === 'LMGT3');
+  const gtes = CARS.filter((c) => c.carClass === 'GTE');
 
-  assert.ok(hypercars.length >= 4);
-  assert.ok(gt3s.length >= 2);
+  assert.equal(CARS.length, 34);
+  assert.equal(hypercars.length, 14);
+  assert.equal(lmp2s.length, 2);
+  assert.equal(lmp3s.length, 4);
+  assert.equal(gt3s.length, 10);
+  assert.equal(gtes.length, 4);
 
   const sampleFrame = makeFrame();
 
-  for (const hc of [...hypercars, ...lmp2s]) {
-    assert.equal(hc.defaultSetup.absLevel, 0, `${hc.name} must default absLevel to 0`);
-    const rules = getLmuCarClassRules(hc.carClass);
+  for (const car of [...hypercars, ...lmp2s, ...lmp3s, ...gtes]) {
+    assert.equal(car.defaultSetup.absLevel, 0, `${car.name} must default absLevel to 0`);
+    const rules = getLmuCarClassRules(car.carClass);
     assert.equal(rules.hasAbs, false);
 
-    const diag = diagnoseAndRecommendSetup(hc.defaultSetup, 'late_brake_lockup', hc, TRACKS[0]);
+    const diag = diagnoseAndRecommendSetup(car.defaultSetup, 'late_brake_lockup', car, TRACKS[0]);
     assert.equal(
       diag.adjustments.some((a) => a.parameterKey === 'absLevel'),
       false,
-      `${hc.name} must not get absLevel setup adjustment`
+      `${car.name} must not get absLevel setup adjustment`
+    );
+    assert.equal(
+      diag.adjustments.some((a) => a.parameterKey === 'brakeMigrationPct'),
+      rules.hasBrakeMigration,
+      `${car.name} brakeMigrationPct must match rules.hasBrakeMigration (${rules.hasBrakeMigration})`
     );
 
-    const presets = recommendLmuPresets(hc, TRACKS[0], dummyDriverProfile, [], sampleFrame);
+    const presets = recommendLmuPresets(car, TRACKS[0], dummyDriverProfile, [], sampleFrame);
     for (const rec of presets) {
-      assert.equal(rec.preset.setup.absLevel, 0, `${hc.name} preset ${rec.preset.id} must have absLevel 0`);
+      assert.equal(rec.preset.setup.absLevel, 0, `${car.name} preset ${rec.preset.id} must have absLevel 0`);
+      if (!rules.hasBrakeMigration) {
+        assert.equal(
+          rec.preset.setup.brakeMigrationPct,
+          0,
+          `${car.name} (${car.carClass}) preset ${rec.preset.id} must have brakeMigrationPct 0`
+        );
+      }
     }
 
     const eSugg = buildAdaptiveElectronicsSuggestions(
       dummyDriverProfile,
-      hc.defaultSetup,
-      hc
+      car.defaultSetup,
+      car
     );
     assert.equal(
       eSugg.some((s) => s.parameter === 'absLevel'),
       false,
-      `${hc.name} must not suggest ABS electronics click`
+      `${car.name} must not suggest ABS electronics click`
     );
   }
 
@@ -156,7 +174,9 @@ test('All Hypercar and LMP2 profiles strictly have No ABS while LMGT3 profiles h
   }
 
   assert.equal(normalizeCarClass('Oreca 07 LMP2'), 'LMP2');
+  assert.equal(normalizeCarClass('Ligier JS P325 LMP3'), 'LMP3');
   assert.equal(normalizeCarClass('LMGT3'), 'LMGT3');
+  assert.equal(normalizeCarClass('Porsche 911 RSR-19 GTE'), 'GTE');
   assert.equal(normalizeCarClass('LMH'), 'Hypercar');
 });
 

@@ -414,9 +414,9 @@ export function formatAiStatusDisplay(
 
   const sourceLabel =
     state.keySource === 'key_file'
-      ? '00_ADD_API_KEY_HERE.txt'
+      ? 'Configured (local)'
       : state.keySource === 'env'
-        ? 'Environment (.env / Secrets)'
+        ? 'Configured'
         : 'Not configured';
 
   if (effectiveStatus === 'rate_limited') {
@@ -484,9 +484,9 @@ export function formatAiStatusDisplay(
       tone: 'rose',
       pillLabel: 'API Key Invalid',
       sourceLabel,
-      bannerTitle: 'Gemini API key was rejected (Invalid / Expired)',
+      bannerTitle: 'Gemini AI voice needs attention (key rejected)',
       bannerDetail:
-        'Verify the key saved in 00_ADD_API_KEY_HERE.txt and save (Ctrl+S). Telemetry and local coaching rules remain active.',
+        'Check your Gemini configuration. Live telemetry, race radar, setups, and browser voice keep working normally.',
     };
   }
 
@@ -514,8 +514,8 @@ export function formatAiStatusDisplay(
     tone: 'slate',
     pillLabel: 'API Key: Not Set',
     sourceLabel,
-    bannerTitle: 'Gemini API key not configured yet (Offline Coaching Active)',
+    bannerTitle: 'AI Voice Offline — Basic Coaching Active',
     bannerDetail:
-      'Open 00_ADD_API_KEY_HERE.txt in the app folder to add your free Gemini API key. Without a key, telemetry, racecraft radar, LMU setups, and browser voice still work offline.',
+      'Live telemetry, race radar, car setups, and browser voice work offline. Connect Gemini on the server for Live Voice radio.',
   };
 }

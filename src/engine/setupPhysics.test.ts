@@ -8,6 +8,7 @@ import {
   diagnoseAndRecommendSetup,
   exportSetupToLmuText,
   parseDriverSetupFeedback,
+  parseLmuSvmToSetup,
   sanitizeAiSetupAdjustments,
 } from './setupPhysics';
 import type { TelemetryFrame } from '../types/telemetry';
@@ -169,4 +170,44 @@ test('sanitizeAiSetupAdjustments enforces class rules and clamps bounds', () => 
   assert.equal(gt3Sanitized.some((a) => a.parameterKey === 'brakeMigrationPct'), false);
   assert.ok(gt3Sanitized.some((a) => a.parameterKey === 'absLevel'));
 });
+
+test('LMGT3 and GTE lock Front Wing in diagnosis, AI sanitization, and .svm export/parse roundtrip', () => {
+  const gt3 = CARS.find((c) => c.carClass === 'LMGT3')!;
+  const gte = CARS.find((c) => c.carClass === 'GTE')!;
+  const hypercar = CARS.find((c) => c.carClass === 'Hypercar')!;
+  const track = TRACKS[0];
+
+  const gt3Mid = diagnoseAndRecommendSetup(gt3.defaultSetup, 'mid_corner_understeer', gt3, track);
+  assert.equal(gt3Mid.adjustments.some((a) => a.parameterKey === 'frontWingDeg'), false);
+
+  const gteMid = diagnoseAndRecommendSetup(gte.defaultSetup, 'mid_corner_understeer', gte, track);
+  assert.equal(gteMid.adjustments.some((a) => a.parameterKey === 'frontWingDeg'), false);
+
+  const illegalWingSanitized = sanitizeAiSetupAdjustments(
+    [{ parameterKey: 'frontWingDeg', numericTarget: 6.5, reason: 'Illegal GT3 wing tweak' }],
+    gt3.defaultSetup,
+    gt3
+  );
+  assert.equal(illegalWingSanitized.some((a) => a.parameterKey === 'frontWingDeg'), false);
+
+  const gt3Svm = exportSetupToLmuText(gt3.defaultSetup, gt3, track);
+  assert.match(gt3Svm, /FrontWingSetting=Fixed/i);
+  const parsedGt3 = parseLmuSvmToSetup(gt3Svm, gt3.defaultSetup, gt3);
+  assert.equal(parsedGt3.matchedKeys.includes('frontWingDeg'), false);
+
+  const modifiedHc = {
+    ...hypercar.defaultSetup,
+    brakeBiasPct: 54.8,
+    rearWingDeg: 5.5,
+    frontWingDeg: 4.0,
+    coldPsi: { fl: 23.2, fr: 23.2, rl: 22.8, rr: 22.8 },
+  };
+  const hcSvm = exportSetupToLmuText(modifiedHc, hypercar, track);
+  const parsedHc = parseLmuSvmToSetup(hcSvm, hypercar.defaultSetup, hypercar);
+  assert.equal(parsedHc.setup.brakeBiasPct, 54.8);
+  assert.equal(parsedHc.setup.rearWingDeg, 5.5);
+  assert.equal(parsedHc.setup.frontWingDeg, 4.0);
+  assert.equal(parsedHc.setup.coldPsi.fl, 23.2);
+});
+
 

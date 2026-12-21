@@ -537,7 +537,7 @@ function classifyAndRecordAiError(err: unknown, fallbackMessage: string): {
       isDailyLimit: false,
       availableAtMs: null,
       availableAtIso: null,
-      message: 'Gemini API key was rejected (invalid or expired). Check 00_ADD_API_KEY_HERE.txt.',
+      message: 'Gemini API key was rejected (invalid or expired). Check your server environment configuration.',
       aiStatus: getAiStatusSnapshot(),
     };
   }
@@ -644,6 +644,35 @@ function getAiClient(apiVersion?: 'v1' | 'v1beta' | 'v1alpha'): GoogleGenAI | nu
       },
     },
   });
+}
+
+// Dedicated module-scope v1beta clients (recreated only if the API key changes)
+let cachedBetaKey: string | null = null;
+let cachedLiveAi: GoogleGenAI | null = null;
+let cachedAudioAi: GoogleGenAI | null = null;
+
+function getV1BetaAudioClient(): GoogleGenAI | null {
+  const apiKey = resolveGeminiApiKey();
+  if (!apiKey) return null;
+  if (cachedBetaKey !== apiKey || !cachedAudioAi) {
+    cachedBetaKey = apiKey;
+    cachedAudioAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    cachedLiveAi = cachedAudioAi;
+  }
+  return cachedAudioAi;
+}
+
+function getV1BetaLiveClient(): GoogleGenAI | null {
+  getV1BetaAudioClient();
+  return cachedLiveAi;
 }
 
 function isTransientAiOverloadError(err: unknown): boolean {
@@ -898,15 +927,10 @@ async function startServer() {
 
     const liveConfig = {
       ...baseLiveConfig,
-      realtimeInputConfig: {
-        automaticActivityDetection: {
-          disabled: true,
-        },
-      },
     };
 
     const strictEnglishLiveConfig = {
-      ...liveConfig,
+      ...baseLiveConfig,
       speechConfig: buildLiveVoiceSpeechConfig(voiceName, true),
       outputAudioTranscription: buildLiveOutputTranscriptionConfig(true),
     };
@@ -1058,17 +1082,15 @@ async function startServer() {
       },
     };
 
-    const versionsToTry: Array<'v1beta' | 'v1alpha'> = ['v1beta', 'v1alpha'];
-    const configsToTry = [strictEnglishLiveConfig, liveConfig, baseLiveConfig];
+    const liveAi = getV1BetaLiveClient();
+    const configsToTry = [strictEnglishLiveConfig, liveConfig];
     let lastConnectErr: unknown = null;
 
-    for (const cfg of configsToTry) {
-      for (const apiVer of versionsToTry) {
-        const liveAi = getAiClient(apiVer);
-        if (!liveAi) break;
+    if (liveAi) {
+      for (const cfg of configsToTry) {
         try {
           session = await liveAi.live.connect({
-            model: 'gemini-3.8-live',
+            model: 'gemini-4-live',
             config: cfg,
             callbacks: liveCallbacks,
           });
@@ -1078,7 +1100,6 @@ async function startServer() {
           session = null;
         }
       }
-      if (session) break;
     }
 
     if (!session) {
@@ -1112,12 +1133,10 @@ async function startServer() {
           userAudioActive = true;
           awaitingDriverReply = true;
           lastUserAudioAtMs = Date.now();
-          session.sendRealtimeInput({ activityStart: {} });
         } else if (msg.activityEnd) {
           userAudioActive = false;
           awaitingDriverReply = true;
           lastUserAudioAtMs = Date.now();
-          session.sendRealtimeInput({ activityEnd: {} });
         } else if (msg.audio) {
           if (msg.speaking) {
             userAudioActive = true;
@@ -1303,6 +1322,18 @@ async function startServer() {
       hazardDescription: typeof payload.hazardDescription === 'string' ? payload.hazardDescription : '',
       flagState:
         payload.flagState === 'yellow' || payload.flagState === 'blue' ? payload.flagState : 'green',
+      ...(typeof payload.trackWetnessPct === 'number' && Number.isFinite(payload.trackWetnessPct)
+        ? { trackWetnessPct: Math.max(0, Math.min(100, payload.trackWetnessPct)) }
+        : {}),
+      ...(typeof payload.rainIntensityPct === 'number' && Number.isFinite(payload.rainIntensityPct)
+        ? { rainIntensityPct: Math.max(0, Math.min(100, payload.rainIntensityPct)) }
+        : {}),
+      ...(typeof payload.ambientTempC === 'number' && Number.isFinite(payload.ambientTempC)
+        ? { ambientTempC: payload.ambientTempC }
+        : {}),
+      ...(typeof payload.trackTempC === 'number' && Number.isFinite(payload.trackTempC)
+        ? { trackTempC: payload.trackTempC }
+        : {}),
       opponents: Array.isArray(payload.opponents) ? payload.opponents : [],
     };
 
@@ -1407,6 +1438,12 @@ async function startServer() {
       ...(typeof body.fuelToAddLiters === 'number'
         ? { fuelToAddLiters: body.fuelToAddLiters }
         : {}),
+      ...(typeof body.carClass === 'string' && body.carClass.trim()
+        ? { carClass: normalizeCarClass(body.carClass) }
+        : {}),
+      ...(typeof body.virtualEnergyTargetPct === 'number' && Number.isFinite(body.virtualEnergyTargetPct)
+        ? { virtualEnergyTargetPct: Math.max(0, Math.min(100, Math.round(body.virtualEnergyTargetPct))) }
+        : {}),
       pitTireCallHeadline,
     };
 
@@ -1488,6 +1525,226 @@ async function startServer() {
             : 'Bridge could not update LMU Pit MFD.',
     };
     res.json({ ok: true, status: pitMfdSyncStatus });
+  });
+
+  // Direct LMU `.svm` Setup Disk Sync (with strict base-directory confinement)
+  const LOCAL_SVM_DIR = path.resolve(runtimeDir, 'setups', 'lmu');
+  const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._ -]{1,80}$/;
+
+  const getAllowedSetupRoots = (): {
+    localDir: string;
+    lmuDir: string | null;
+  } => {
+    const userHome = process.env.USERPROFILE || process.env.HOME || '';
+    const winCandidates = userHome
+      ? [
+          path.join(userHome, 'Documents', 'Le Mans Ultimate', 'UserData', 'player', 'Settings'),
+          path.join(userHome, 'OneDrive', 'Documents', 'Le Mans Ultimate', 'UserData', 'player', 'Settings'),
+        ]
+      : [];
+    const foundWin = winCandidates.find((p) => {
+      try {
+        return fs.existsSync(p) && fs.statSync(p).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+    return {
+      localDir: LOCAL_SVM_DIR,
+      lmuDir: foundWin ? path.resolve(foundWin) : null,
+    };
+  };
+
+  const sanitizeSafeSegment = (raw: unknown, allowEmpty = false): string | null => {
+    const val = typeof raw === 'string' ? raw.trim() : '';
+    if (!val) return allowEmpty ? '' : null;
+    if (
+      val.includes('..') ||
+      val.includes('/') ||
+      val.includes('\\') ||
+      val.includes('\0') ||
+      !SAFE_SEGMENT_RE.test(val)
+    ) {
+      return null;
+    }
+    return val;
+  };
+
+  const resolveConfinedSvmPath = (
+    baseRoot: string,
+    trackFolder: string,
+    rawFileName: string,
+    requireSvmSuffix = true
+  ): { ok: true; filePath: string; normalizedFileName: string } | { ok: false; error: string } => {
+    const cleanFile = sanitizeSafeSegment(rawFileName, false);
+    if (!cleanFile) {
+      return { ok: false, error: 'Invalid setup file name (use letters, numbers, dashes, or spaces only).' };
+    }
+    const cleanFolder = sanitizeSafeSegment(trackFolder, true);
+    if (cleanFolder === null) {
+      return { ok: false, error: 'Invalid track folder segment.' };
+    }
+    const normalizedFileName =
+      requireSvmSuffix && !cleanFile.toLowerCase().endsWith('.svm') ? `${cleanFile}.svm` : cleanFile;
+    if (
+      normalizedFileName === '.svm' ||
+      normalizedFileName.startsWith('.') ||
+      !normalizedFileName.toLowerCase().endsWith('.svm')
+    ) {
+      return { ok: false, error: 'Setup file must have a valid .svm filename.' };
+    }
+
+    const baseResolved = path.resolve(baseRoot);
+    const targetDir = cleanFolder ? path.resolve(baseResolved, cleanFolder) : baseResolved;
+    if (cleanFolder && !targetDir.startsWith(baseResolved + path.sep)) {
+      return { ok: false, error: 'Target folder escapes setup directory boundary.' };
+    }
+    const filePath = path.resolve(targetDir, normalizedFileName);
+    if (!filePath.startsWith(baseResolved + path.sep)) {
+      return { ok: false, error: 'Resolved path escapes setup directory boundary.' };
+    }
+    return { ok: true, filePath, normalizedFileName };
+  };
+
+  app.get('/api/lmu/setups', (req, res) => {
+    try {
+      const roots = getAllowedSetupRoots();
+      const folderParam = sanitizeSafeSegment(req.query.trackFolder, true);
+      if (folderParam === null) {
+        res.status(400).json({ error: 'Invalid trackFolder query parameter.' });
+        return;
+      }
+
+      const files: Array<{
+        fileName: string;
+        trackFolder: string;
+        source: 'lmu_userdata' | 'local_workspace';
+        sizeBytes: number;
+        updatedAtIso: string;
+      }> = [];
+
+      const scanRoot = (rootDir: string, source: 'lmu_userdata' | 'local_workspace') => {
+        if (!fs.existsSync(rootDir)) return;
+        const targetDir = folderParam ? path.resolve(rootDir, folderParam) : rootDir;
+        if (folderParam && !targetDir.startsWith(path.resolve(rootDir) + path.sep)) return;
+        if (!fs.existsSync(targetDir)) return;
+        for (const entry of fs.readdirSync(targetDir, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.toLowerCase().endsWith('.svm')) {
+            const fullPath = path.resolve(targetDir, entry.name);
+            if (!fullPath.startsWith(path.resolve(rootDir) + path.sep)) continue;
+            const st = fs.statSync(fullPath);
+            files.push({
+              fileName: entry.name,
+              trackFolder: folderParam || '',
+              source,
+              sizeBytes: st.size,
+              updatedAtIso: st.mtime.toISOString(),
+            });
+          }
+        }
+      };
+
+      if (roots.lmuDir) scanRoot(roots.lmuDir, 'lmu_userdata');
+      scanRoot(roots.localDir, 'local_workspace');
+
+      files.sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
+
+      res.json({
+        lmuDetected: Boolean(roots.lmuDir),
+        activeRootLabel: roots.lmuDir ? 'LMU UserData/player/Settings' : 'Workspace setups/lmu',
+        files: files.slice(0, 60),
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to list LMU setups.' });
+    }
+  });
+
+  app.post('/api/lmu/setups/save', (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        fileName?: unknown;
+        trackFolder?: unknown;
+        content?: unknown;
+        target?: unknown;
+      };
+      if (typeof body.content !== 'string' || !body.content.trim()) {
+        res.status(400).json({ error: 'Missing setup .svm content.' });
+        return;
+      }
+      if (Buffer.byteLength(body.content, 'utf8') > 64 * 1024) {
+        res.status(400).json({ error: 'Setup file content exceeds 64 KB limit.' });
+        return;
+      }
+
+      const roots = getAllowedSetupRoots();
+      const useLmuRoot = body.target === 'lmu_userdata' && roots.lmuDir !== null;
+      const chosenRoot = useLmuRoot && roots.lmuDir ? roots.lmuDir : roots.localDir;
+
+      const resolved = resolveConfinedSvmPath(
+        chosenRoot,
+        typeof body.trackFolder === 'string' ? body.trackFolder : '',
+        typeof body.fileName === 'string' ? body.fileName : ''
+      );
+      if (!resolved.ok) {
+        res.status(400).json({ error: resolved.error });
+        return;
+      }
+
+      fs.mkdirSync(path.dirname(resolved.filePath), { recursive: true });
+      fs.writeFileSync(resolved.filePath, body.content, 'utf8');
+
+      res.json({
+        ok: true,
+        fileName: resolved.normalizedFileName,
+        trackFolder: typeof body.trackFolder === 'string' ? body.trackFolder.trim() : '',
+        source: useLmuRoot ? 'lmu_userdata' : 'local_workspace',
+        locationLabel: useLmuRoot ? 'LMU UserData/player/Settings' : 'Workspace setups/lmu',
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to save .svm setup file.' });
+    }
+  });
+
+  app.post('/api/lmu/setups/load', (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        fileName?: unknown;
+        trackFolder?: unknown;
+        source?: unknown;
+      };
+      const roots = getAllowedSetupRoots();
+      const source =
+        body.source === 'lmu_userdata' && roots.lmuDir ? 'lmu_userdata' : 'local_workspace';
+      const chosenRoot = source === 'lmu_userdata' && roots.lmuDir ? roots.lmuDir : roots.localDir;
+
+      const resolved = resolveConfinedSvmPath(
+        chosenRoot,
+        typeof body.trackFolder === 'string' ? body.trackFolder : '',
+        typeof body.fileName === 'string' ? body.fileName : ''
+      );
+      if (!resolved.ok) {
+        res.status(400).json({ error: resolved.error });
+        return;
+      }
+      if (!fs.existsSync(resolved.filePath)) {
+        res.status(404).json({ error: `Setup file "${resolved.normalizedFileName}" not found.` });
+        return;
+      }
+      const stat = fs.statSync(resolved.filePath);
+      if (!stat.isFile() || stat.size > 64 * 1024) {
+        res.status(400).json({ error: 'Invalid setup file size.' });
+        return;
+      }
+      const content = fs.readFileSync(resolved.filePath, 'utf8');
+      res.json({
+        ok: true,
+        fileName: resolved.normalizedFileName,
+        source,
+        content,
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to read .svm setup file.' });
+    }
   });
 
   // HTTP telemetry ingest endpoint for local LMU/ACC/iRacing bridge scripts
@@ -1629,12 +1886,7 @@ async function startServer() {
       }
     };
 
-    const normalizeClass = (raw?: string): 'Hypercar' | 'LMP2' | 'LMGT3' => {
-      const s = String(raw || '').toLowerCase();
-      if (s.includes('lmp2') || s.includes('oreca')) return 'LMP2';
-      if (s.includes('gt3') || s.includes('gte') || s.includes('lmgt3')) return 'LMGT3';
-      return 'Hypercar';
-    };
+    const normalizeClass = (raw?: string) => normalizeCarClass(raw);
 
     const pollLmuOnce = async (): Promise<number> => {
       let base = activeLmuBase;
@@ -2001,6 +2253,21 @@ async function startServer() {
           player.currentLapValid === false
       );
 
+      const rawRaining = Number(sessionInfo?.raining ?? 0);
+      const rawMaxWet = Number(
+        sessionInfo?.maxPathWetness ?? sessionInfo?.minPathWetness ?? sessionInfo?.trackWetness ?? 0
+      );
+      const rawAmbient = Number(sessionInfo?.ambientTemp ?? NaN);
+      const rawTrackTemp = Number(sessionInfo?.trackTemp ?? NaN);
+      const trackWetnessPct =
+        Number.isFinite(rawMaxWet) && rawMaxWet >= 0
+          ? Math.max(0, Math.min(100, Math.round(rawMaxWet <= 1 ? rawMaxWet * 100 : rawMaxWet)))
+          : undefined;
+      const rainIntensityPct =
+        Number.isFinite(rawRaining) && rawRaining >= 0
+          ? Math.max(0, Math.min(100, Math.round(rawRaining <= 1 ? rawRaining * 100 : rawRaining)))
+          : undefined;
+
       broadcastTelemetryFrame({
         timestampMs: now,
         simId: 'lmu',
@@ -2012,6 +2279,10 @@ async function startServer() {
         ...(lmuSession.rawSessionName ? { rawSessionName: lmuSession.rawSessionName } : {}),
         ...(sessionTotalLaps !== undefined ? { sessionTotalLaps } : {}),
         ...(sessionTimeRemainingSec !== undefined ? { sessionTimeRemainingSec } : {}),
+        ...(trackWetnessPct !== undefined ? { trackWetnessPct } : {}),
+        ...(rainIntensityPct !== undefined ? { rainIntensityPct } : {}),
+        ...(Number.isFinite(rawAmbient) ? { ambientTempC: Math.round(rawAmbient * 10) / 10 } : {}),
+        ...(Number.isFinite(rawTrackTemp) ? { trackTempC: Math.round(rawTrackTemp * 10) / 10 } : {}),
         lapNumber,
         lapDistPct,
         speedKmh,
@@ -2517,6 +2788,24 @@ function applyTirePlanLocal(pitMenuRaw, plan) {
       }
       return cat;
     }
+    const wantsVe = plan.carClass === 'Hypercar' || typeof plan.virtualEnergyTargetPct === 'number';
+    if (wantsVe && /(virtual.*energy|^ve$|energy)/i.test(name) && !/fuel/i.test(name)) {
+      const targetVe = Math.max(0, Math.min(100, Math.round(plan.virtualEnergyTargetPct ?? 100)));
+      let bestIdx = -1;
+      let bestDiff = Infinity;
+      for (let i = 0; i < opts.length; i++) {
+        const m = getText(opts[i]).match(/(\\d+(?:\\.\\d+)?)\\s*%?/);
+        if (!m) continue;
+        const pct = Number(m[1]);
+        const diff = Math.abs(pct - targetVe);
+        if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+      }
+      if (bestIdx >= 0) {
+        matched.push(name);
+        if (cat.currentSetting !== bestIdx) { cat.currentSetting = bestIdx; changedCount++; }
+      }
+      return cat;
+    }
     return cat;
   });
   return { updatedMenu: wrapperKey ? { ...pitMenuRaw, [wrapperKey]: nextList } : nextList, changedCount, matched };
@@ -2814,7 +3103,7 @@ socket.bind(UDP_PORT);
       res.status(503).json({
         ok: false,
         active: false,
-        error: 'Gemini API key is not configured. Add it to 00_ADD_API_KEY_HERE.txt.',
+        error: 'Gemini AI voice is not configured on this server. Offline coaching and browser speech are still available.',
         code: 'UNCONFIGURED',
         aiStatus: getAiStatusSnapshot(),
       });
@@ -2822,17 +3111,12 @@ socket.bind(UDP_PORT);
     }
 
     try {
-      await generateContentWithRetry(
-        ai,
-        {
-          model: 'gemini-4-hydrogen',
-          contents: 'ping',
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        },
-        'gemini-3.1-flash-lite'
-      );
+      await ai.interactions.create({
+        model: 'gemini-helium',
+        input: 'ping',
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+      });
       recordAiSuccess();
       res.json({
         ok: true,
@@ -3190,44 +3474,25 @@ socket.bind(UDP_PORT);
 
       const resolvedSetupClass = normalizeCarClass(carClass || carName);
       const setupClassRules = getLmuCarClassRules(resolvedSetupClass);
-      const allowedParameterKeys =
-        resolvedSetupClass === 'LMGT3'
-          ? [
-              'brakeBiasPct',
-              'absLevel',
-              'tcLevel',
-              'frontWingDeg',
-              'rearWingDeg',
-              'frontRideHeightMm',
-              'rearRideHeightMm',
-              'frontArbClicks',
-              'rearArbClicks',
-              'frontSpringRateNmm',
-              'rearSpringRateNmm',
-              'diffPowerPct',
-              'diffCoastPct',
-              'diffPreloadNm',
-              'coldPsi',
-              'camberDeg',
-            ]
-          : [
-              'brakeBiasPct',
-              'brakeMigrationPct',
-              'tcLevel',
-              'frontWingDeg',
-              'rearWingDeg',
-              'frontRideHeightMm',
-              'rearRideHeightMm',
-              'frontArbClicks',
-              'rearArbClicks',
-              'frontSpringRateNmm',
-              'rearSpringRateNmm',
-              'diffPowerPct',
-              'diffCoastPct',
-              'diffPreloadNm',
-              'coldPsi',
-              'camberDeg',
-            ];
+      const allowedParameterKeys = [
+        'brakeBiasPct',
+        ...(setupClassRules.hasBrakeMigration ? ['brakeMigrationPct'] : []),
+        ...(setupClassRules.hasAbs ? ['absLevel'] : []),
+        'tcLevel',
+        ...(setupClassRules.hasAdjustableFrontWing ? ['frontWingDeg'] : []),
+        'rearWingDeg',
+        'frontRideHeightMm',
+        'rearRideHeightMm',
+        'frontArbClicks',
+        'rearArbClicks',
+        'frontSpringRateNmm',
+        'rearSpringRateNmm',
+        'diffPowerPct',
+        'diffCoastPct',
+        'diffPreloadNm',
+        'coldPsi',
+        'camberDeg',
+      ];
 
       const response = await generateContentWithRetry(
         ai,
@@ -3254,7 +3519,10 @@ socket.bind(UDP_PORT);
               `${buildEnglishOnlyPromptDirective('setup')} ` +
               `${setupClassRules.lockupPreventionRule} ${setupClassRules.stintEnergyRule} ` +
               `Synthesize ALL supplied inputs: the driver's natural-language feedback, target corner, track condition, stint goal, braking feel, learned driver habits, corner time-loss deltas, live tire/slip telemetry, and currentSetup. ` +
-              `ONLY propose parameterKey values from allowedParameterKeys (${allowedParameterKeys.join(', ')}). NEVER propose absLevel for Hypercar/LMP2, and NEVER propose brakeMigrationPct for LMGT3. ` +
+              `ONLY propose parameterKey values from allowedParameterKeys (${allowedParameterKeys.join(', ')}). ` +
+              `${!setupClassRules.hasAbs ? `NEVER propose absLevel for ${resolvedSetupClass}. ` : ''}` +
+              `${!setupClassRules.hasBrakeMigration ? `NEVER propose brakeMigrationPct for ${resolvedSetupClass}. ` : ''}` +
+              `${!setupClassRules.hasAdjustableFrontWing ? `NEVER propose frontWingDeg for ${resolvedSetupClass} (fixed aero homologation). ` : ''}` +
               `Pick 2 to 4 high-impact, non-contradictory numericTarget changes relative to currentSetup and explain the physics concisely.`,
             responseMimeType: 'application/json',
             responseSchema: {
@@ -3499,8 +3767,8 @@ socket.bind(UDP_PORT);
         return;
       }
 
-      const ai = getAiClient();
-      if (!ai) {
+      const audioAi = getV1BetaAudioClient();
+      if (!audioAi) {
         res.json({ audioBase64: null, fallback: true, aiStatus: getAiStatusSnapshot() });
         return;
       }
@@ -3524,50 +3792,54 @@ socket.bind(UDP_PORT);
       let lastTtsErr: unknown = null;
 
       try {
-        const response = await ai.models.generateContent({
+        const interaction = await audioAi.interactions.create({
           model: 'gemini-3.8-flash-lite-tts',
-          contents: [
+          input: [
             {
-              role: 'user',
-              parts: [
+              type: 'text',
+              text,
+              annotations: [
                 {
-                  text,
-                  speechMetadata: {
-                    style,
-                  },
+                  type: 'speech_metadata',
+                  style,
                 },
               ],
             },
           ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: buildLiveVoiceSpeechConfig(selectedVoice, true),
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
+              {
+                language: 'en-US',
+                voice: selectedVoice,
+              },
+            ],
           },
+          store: false,
         });
-        const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-        base64Audio = inlineData?.data;
-        if (inlineData?.mimeType) rawMimeType = inlineData.mimeType;
+        base64Audio = interaction.output_audio?.data;
+        if (interaction.output_audio?.mime_type) {
+          rawMimeType = interaction.output_audio.mime_type;
+        }
       } catch (primaryErr) {
         lastTtsErr = primaryErr;
-        // Retry with v1alpha client or plain AUDIO prompt if gateway schema omits speechMetadata/speechConfig
         try {
-          const alphaAi = getAiClient('v1alpha');
-          if (alphaAi) {
-            const alphaResp = await alphaAi.models.generateContent({
-              model: 'gemini-3.8-flash-lite-tts',
-              contents: [{ role: 'user', parts: [{ text }] }],
-              config: {
-                responseModalities: ['AUDIO'],
-                speechConfig: buildLiveVoiceSpeechConfig(selectedVoice, false),
-              },
-            });
-            const inlineData = alphaResp.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-            base64Audio = inlineData?.data;
-            if (inlineData?.mimeType) rawMimeType = inlineData.mimeType;
-            lastTtsErr = null;
+          const fallbackInteraction = await audioAi.interactions.create({
+            model: 'gemini-3.8-flash-lite-tts',
+            input: text,
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: [{ voice: selectedVoice }],
+            },
+            store: false,
+          });
+          base64Audio = fallbackInteraction.output_audio?.data;
+          if (fallbackInteraction.output_audio?.mime_type) {
+            rawMimeType = fallbackInteraction.output_audio.mime_type;
           }
-        } catch (alphaErr) {
-          lastTtsErr = alphaErr;
+          lastTtsErr = null;
+        } catch (retryErr) {
+          lastTtsErr = retryErr;
           base64Audio = undefined;
         }
       }
@@ -3660,10 +3932,10 @@ socket.bind(UDP_PORT);
         return;
       }
 
-      const ai = getAiClient();
-      if (!ai) {
+      const audioAi = getV1BetaAudioClient();
+      if (!audioAi) {
         res.status(503).json({
-          error: 'Gemini API key is not configured. Add it to 00_ADD_API_KEY_HERE.txt.',
+          error: 'Gemini AI voice is not configured on this server. Type your question in Pit Radio instead.',
           code: 'UNCONFIGURED',
           aiStatus: getAiStatusSnapshot(),
         });
@@ -3675,46 +3947,49 @@ socket.bind(UDP_PORT);
           ? mimeType.split(';')[0].trim()
           : 'audio/webm';
 
-      const audioContents = {
-        parts: [
-          {
-            inlineData: {
-              mimeType: cleanMimeType,
-              data: audioBase64,
-            },
-          },
-          {
-            text: 'Transcribe the spoken words from this sim racing driver pit radio audio accurately and concisely. Return only the transcript text.',
-          },
-        ],
-      };
-
-      let response;
+      let transcript = '';
       try {
-        response = await generateContentWithRetry(ai, {
+        const interaction = await audioAi.interactions.create({
           model: 'gemini-3.5-transcribe',
-          contents: audioContents,
+          input: [
+            {
+              type: 'audio',
+              data: audioBase64,
+              mime_type: cleanMimeType,
+            },
+            {
+              type: 'text',
+              text: 'Transcribe the spoken words from this sim racing driver pit radio audio accurately and concisely. Return only the transcript text.',
+            },
+          ],
+          store: false,
         });
+        transcript = (interaction.output_text ?? '').trim();
       } catch (primaryErr) {
         if (!isModelNotFoundOrUnsupportedError(primaryErr)) {
           throw primaryErr;
         }
-        // Fallback when gemini-3.5-transcribe isn't available on the current gateway/API version
-        response = await generateContentWithRetry(
-          ai,
-          {
-            model: 'gemini-4-hydrogen',
-            contents: audioContents,
-            config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        const fallbackInteraction = await audioAi.interactions.create({
+          model: 'gemini-helium',
+          input: [
+            {
+              type: 'audio',
+              data: audioBase64,
+              mime_type: cleanMimeType,
             },
-          },
-          'gemini-3.1-flash-lite'
-        );
+            {
+              type: 'text',
+              text: 'Transcribe the spoken words from this sim racing driver pit radio audio accurately and concisely. Return only the transcript text.',
+            },
+          ],
+          generation_config: { thinking_level: 'low' },
+          store: false,
+        });
+        transcript = (fallbackInteraction.output_text ?? '').trim();
       }
 
       recordAiSuccess();
-      res.json({ transcript: (response.text ?? '').trim(), aiStatus: getAiStatusSnapshot() });
+      res.json({ transcript, aiStatus: getAiStatusSnapshot() });
     } catch (error) {
       const classified = classifyAndRecordAiError(error, 'Failed to transcribe driver voice.');
       res.status(classified.statusCode).json({

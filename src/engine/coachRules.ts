@@ -430,7 +430,7 @@ export function evaluateLiveTelemetry(
   ) {
     const myClass = frame.carClass ?? car?.carClass ?? 'Hypercar';
     const classRank = (cls: string) =>
-      cls === 'Hypercar' ? 3 : cls === 'LMP2' ? 2 : 1;
+      cls === 'Hypercar' ? 5 : cls === 'LMP2' ? 4 : cls === 'LMP3' ? 3 : cls === 'GTE' ? 2 : 1;
     const myRank = classRank(myClass);
     const fasterBehind = frame.opponents
       .filter(
@@ -637,6 +637,38 @@ export function evaluateLiveTelemetry(
         : `Pit exit with cold slicks — LMU uses no tire warmers. Brake early into Turn 1 and build tire heat smoothly.${trafficClause}`;
     return {
       callout: makeCallout('tires', 'warning', 'Pit Exit', msg, undefined, 'pit_exit_cold'),
+      nextCooldowns,
+    };
+  }
+
+  // 5b-1c. Weather Wet/Dry Crossover Strategy Alert
+  const wetnessPct = frame.trackWetnessPct ?? 0;
+  const rainPct = frame.rainIntensityPct ?? 0;
+  if ((wetnessPct >= 32 || rainPct >= 20) && canFire('strategy', 22000, true, 'weather_crossover')) {
+    const msg =
+      protocol === 'pro_terse'
+        ? `Rain & ${Math.round(wetnessPct)}% wet — box 4x Wet.`
+        : `Track wetness ${Math.round(wetnessPct)}% with ${Math.round(rainPct)}% rain — box for 4x Wet tires in LMU Pit MFD and raise TC +1.`;
+    return {
+      callout: makeCallout('strategy', wetnessPct >= 45 ? 'urgent' : 'warning', 'Weather Shift', msg, undefined, 'weather_crossover'),
+      nextCooldowns,
+    };
+  }
+
+  const prevWetPct = prevFrame?.trackWetnessPct ?? 0;
+  if (
+    wetnessPct > 0 &&
+    wetnessPct <= 18 &&
+    rainPct < 8 &&
+    prevWetPct >= 25 &&
+    canFire('strategy', 22000, false, 'weather_crossover')
+  ) {
+    const msg =
+      protocol === 'pro_terse'
+        ? 'Racing line drying — prep 4x Medium crossover.'
+        : `Racing line drying down to ${Math.round(wetnessPct)}% wetness — prepare 4x Medium slick crossover in LMU Pit MFD.`;
+    return {
+      callout: makeCallout('strategy', 'warning', 'Dry Crossover', msg, undefined, 'weather_crossover'),
       nextCooldowns,
     };
   }

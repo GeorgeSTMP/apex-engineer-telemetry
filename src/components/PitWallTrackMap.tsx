@@ -9,6 +9,7 @@ import {
   type PitWallTrackedCar,
 } from '../engine/trackMapRadar';
 import type {
+  CarClass,
   CarProfile,
   CornerDefinition,
   PitWallMapSize,
@@ -17,7 +18,7 @@ import type {
   TrackProfile,
 } from '../types/telemetry';
 
-export type MapClassFilter = 'all' | 'Hypercar' | 'LMP2' | 'LMGT3';
+export type MapClassFilter = 'all' | CarClass;
 
 interface PitWallTrackMapProps {
   track: TrackProfile;
@@ -38,10 +39,10 @@ const SIZE_OPTIONS: Array<{ id: PitWallMapSize; short: string; label: string }> 
 ];
 
 const MAP_CONTAINER_HEIGHT: Record<PitWallMapSize, string> = {
-  compact: 'h-[168px]',
-  standard: 'h-[212px]',
-  large: 'h-[310px]',
-  full: 'h-[420px]',
+  compact: 'h-[136px]',
+  standard: 'h-[164px]',
+  large: 'h-[280px]',
+  full: 'h-[390px]',
 };
 
 function getCarMarkerPalette(tracked: PitWallTrackedCar): {
@@ -69,6 +70,12 @@ function getCarMarkerPalette(tracked: PitWallTrackedCar): {
   }
   if (tracked.carClass === 'LMP2') {
     return { fill: '#60A5FA', stroke: '#090B10', ring: null };
+  }
+  if (tracked.carClass === 'LMP3') {
+    return { fill: '#A78BFA', stroke: '#090B10', ring: null };
+  }
+  if (tracked.carClass === 'GTE') {
+    return { fill: '#FBBF24', stroke: '#090B10', ring: null };
   }
   if (tracked.carClass === 'LMGT3') {
     return { fill: '#34D399', stroke: '#090B10', ring: null };
@@ -155,7 +162,7 @@ export function PitWallTrackMap({
     [visibleRoster, activeViewBox, markerScale, selectedCar?.id]
   );
   const availableClasses = useMemo(() => {
-    const classes = new Set<'Hypercar' | 'LMP2' | 'LMGT3'>();
+    const classes = new Set<CarClass>();
     roster.forEach((entry) => classes.add(entry.carClass));
     return classes;
   }, [roster]);
@@ -163,7 +170,7 @@ export function PitWallTrackMap({
   return (
     <div className="flex min-w-0 flex-col" data-testid="pitwall-track-map-container" data-map-size={mapSize}>
       {/* Map Header & Controls */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-slate-200">{track.name}</span>
           <span className="text-slate-600" aria-hidden="true">·</span>
@@ -183,14 +190,16 @@ export function PitWallTrackMap({
             <div
               role="group"
               aria-label="Filter cars by class"
-              className="flex items-center gap-0.5 rounded border border-[#1B2230] bg-[#090B10] p-0.5"
+              className="flex items-center gap-0.5 rounded-md border border-white/[0.08] bg-white/[0.025] p-0.5"
             >
               {(
                 [
                   { id: 'all', label: 'All' },
                   { id: 'Hypercar', label: 'HY' },
                   { id: 'LMP2', label: 'P2' },
+                  { id: 'LMP3', label: 'P3' },
                   { id: 'LMGT3', label: 'GT3' },
+                  { id: 'GTE', label: 'GTE' },
                 ] as Array<{ id: MapClassFilter; label: string }>
               )
                 .filter((opt) => opt.id === 'all' || availableClasses.has(opt.id))
@@ -200,10 +209,11 @@ export function PitWallTrackMap({
                     type="button"
                     onClick={() => setClassFilter(opt.id)}
                     aria-pressed={classFilter === opt.id}
+                    title={opt.id === 'all' ? 'Show all car classes on map' : `Filter map to ${opt.id} cars`}
                     data-testid={`map-class-filter-${opt.id}`}
                     className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       classFilter === opt.id
-                        ? 'bg-[#1D273B] text-slate-100'
+                        ? 'bg-white/[0.12] text-white'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -217,16 +227,17 @@ export function PitWallTrackMap({
           <div
             role="group"
             aria-label="Map camera mode"
-            className="flex items-center gap-0.5 rounded border border-[#1B2230] bg-[#090B10] p-0.5"
+            className="flex items-center gap-0.5 rounded-md border border-white/[0.08] bg-white/[0.025] p-0.5"
           >
             <button
               type="button"
               onClick={() => setViewMode('circuit')}
               aria-pressed={viewMode === 'circuit'}
+              title="Full circuit overview"
               data-testid="map-view-circuit"
               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'circuit'
-                  ? 'bg-[#1D273B] text-slate-100'
+                  ? 'bg-white/[0.12] text-white'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -237,6 +248,7 @@ export function PitWallTrackMap({
               type="button"
               onClick={() => setViewMode('follow')}
               aria-pressed={viewMode === 'follow'}
+              title="Follow active car with zoomable proximity radar"
               data-testid="map-view-follow"
               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'follow'
@@ -253,55 +265,18 @@ export function PitWallTrackMap({
                 onClick={() => setZoomFactor((z) => (z >= 3.5 ? 2.0 : Math.round((z + 0.75) * 100) / 100))}
                 title="Cycle radar zoom magnification"
                 data-testid="map-zoom-cycle"
-                className="rounded px-1.5 py-0.5 font-mono text-[10px] text-cyan-300 hover:bg-[#161E2E] cursor-pointer whitespace-nowrap"
+                className="rounded px-1.5 py-0.5 font-mono text-[10px] text-cyan-300 hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
               >
                 {zoomFactor.toFixed(1)}x
               </button>
             )}
           </div>
-
-          {/* Multi-Size Selector: S / M / L / XL */}
-          <div
-            role="group"
-            aria-label="Track map size"
-            data-testid="track-map-size-selector"
-            className="flex items-center gap-0.5 rounded border border-[#1B2230] bg-[#090B10] p-0.5"
-          >
-            {SIZE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onChangeMapSize(opt.id)}
-                aria-label={opt.label}
-                aria-pressed={mapSize === opt.id}
-                title={opt.label}
-                data-testid={`map-size-${opt.id}`}
-                className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  mapSize === opt.id
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.short}
-              </button>
-            ))}
-          </div>
-
-          <a
-            href={`/minimaps/${track.id}.svg`}
-            download={`${track.id}-minimap.svg`}
-            title={`Download ${track.name} SVG minimap`}
-            className="inline-flex items-center gap-1 rounded border border-[#273145] bg-[#090B10] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition-colors hover:border-cyan-500/50 hover:text-cyan-200 whitespace-nowrap"
-          >
-            <Download className="h-2.5 w-2.5" aria-hidden="true" />
-            <span>SVG</span>
-          </a>
         </div>
       </div>
 
       {/* Main SVG Radar Canvas */}
       <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-md border border-[#1B2230] bg-[#090B10] p-2 ${MAP_CONTAINER_HEIGHT[mapSize]}`}
+        className={`relative flex items-center justify-center overflow-hidden rounded-lg border border-white/[0.06] bg-[#0B0F18] p-2 ${MAP_CONTAINER_HEIGHT[mapSize]}`}
       >
         <svg
           viewBox={activeViewBox}
@@ -587,11 +562,13 @@ export function PitWallTrackMap({
         </svg>
 
         {/* Compact Unboxed Legend Overlay (bottom-left of radar canvas) */}
-        <div className="pointer-events-none absolute bottom-2 left-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[#090B10]/85 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+        <div className="pointer-events-none absolute bottom-2 left-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[#0A0D13]/85 px-2 py-0.5 font-mono text-[10px] text-slate-400">
           <span className="text-cyan-300">▸ YOU</span>
           <span className="text-orange-400">▸ HY</span>
           <span className="text-blue-400">▸ P2</span>
+          <span className="text-violet-400">▸ P3</span>
           <span className="text-emerald-400">▸ GT3</span>
+          <span className="text-amber-300">▸ GTE</span>
           <span className="text-rose-400">▸ Alongside</span>
           <span className="text-slate-500">▸ PIT</span>
         </div>
@@ -600,7 +577,7 @@ export function PitWallTrackMap({
       {/* Collapsible Selected Car Location Readout (Minimal by default, expandable for full grid) */}
       {selectedCar && (
         <div
-          className="mt-2 border-t border-[#1B2230] pt-2"
+          className="mt-2 border-t border-white/[0.07] pt-2"
           data-testid="selected-car-location-panel"
           data-expanded={detailsExpanded ? 'true' : 'false'}
         >
@@ -680,13 +657,13 @@ export function PitWallTrackMap({
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+            <div className="flex items-center gap-1.5 text-[11px] shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode((m) => (m === 'follow' ? 'circuit' : 'follow'))}
-                className="inline-flex items-center gap-1 rounded border border-[#273145] bg-[#090B10] px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200 cursor-pointer whitespace-nowrap"
               >
-                <Navigation className="h-2.5 w-2.5" aria-hidden="true" />
+                <Navigation className="h-3 w-3" aria-hidden="true" />
                 <span>{viewMode === 'follow' ? 'Full View' : 'Zoom Car'}</span>
               </button>
               <button
@@ -696,10 +673,10 @@ export function PitWallTrackMap({
                 aria-controls="selected-car-full-details"
                 aria-label={detailsExpanded ? 'Minimize car location details' : 'Expand full car location details'}
                 data-testid="toggle-car-details"
-                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
                   detailsExpanded
-                    ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                    : 'border-[#273145] bg-[#090B10] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200'
+                    ? 'bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
                 }`}
               >
                 <span>{detailsExpanded ? 'Minimal' : 'Details'}</span>
@@ -728,9 +705,9 @@ export function PitWallTrackMap({
                       className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         active
                           ? entry.isPlayer
-                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 font-semibold'
-                            : 'border-slate-300 bg-[#1D273B] text-white font-semibold'
-                          : 'border-[#1B2230] bg-[#090B10] text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                            ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 font-semibold'
+                            : 'border-white/25 bg-white/[0.1] text-white font-semibold'
+                          : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:border-white/20 hover:text-slate-200'
                       }`}
                     >
                       <span>{entry.isPlayer ? 'YOU' : `#${entry.carNumber}`}</span>

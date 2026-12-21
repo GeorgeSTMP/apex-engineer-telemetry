@@ -25,7 +25,9 @@ export type SimScenarioFault =
   | 'side_by_side_right'
   | 'self_crash'
   | 'formation_lap'
-  | 'pit_speeding';
+  | 'pit_speeding'
+  | 'rain_onset'
+  | 'drying_track';
 
 export interface SimDriverOverrides {
   activeFault: SimScenarioFault;
@@ -186,6 +188,14 @@ export function stepTelemetrySimulation(
       brake = 0;
       break;
     }
+    case 'rain_onset': {
+      tireTempOffset = -14;
+      break;
+    }
+    case 'drying_track': {
+      tireTempOffset = 2;
+      break;
+    }
     default: {
       const wobble = Math.sin(nextPct * Math.PI * 16) * 2.2;
       speedKmh = Math.max(50, Math.min(car.topSpeedKmh, ref.speedKmh + wobble));
@@ -277,6 +287,22 @@ export function stepTelemetrySimulation(
         : Math.max(4, Math.round((prevVe - 0.012) * 100) / 100)
       : undefined;
 
+  const prevWetness = typeof prev.trackWetnessPct === 'number' ? prev.trackWetnessPct : 0;
+  const trackWetnessPct =
+    overrides.activeFault === 'rain_onset'
+      ? Math.max(56, Math.round(prevWetness))
+      : overrides.activeFault === 'drying_track'
+        ? 10
+        : Math.max(0, Math.round((prevWetness - 0.15) * 10) / 10);
+  const rainIntensityPct =
+    overrides.activeFault === 'rain_onset'
+      ? 48
+      : overrides.activeFault === 'drying_track'
+        ? 0
+        : 0;
+  const ambientTempC = overrides.activeFault === 'rain_onset' ? 17 : 22;
+  const trackTempC = overrides.activeFault === 'rain_onset' ? 19 : 26;
+
   const frame: TelemetryFrame = {
     timestampMs: prev.timestampMs + dtMs,
     lapNumber,
@@ -331,6 +357,10 @@ export function stepTelemetrySimulation(
     hazardDistanceM,
     hazardDescription,
     flagState,
+    trackWetnessPct,
+    rainIntensityPct,
+    ambientTempC,
+    trackTempC,
     ...(overrides.activeFault === 'formation_lap' ? { inFormationLap: true } : {}),
     ...(overrides.activeFault === 'pit_speeding' ? { inPitOrGarage: true } : {}),
     opponents: nextOpponents,

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Download, Radio, Sliders, Cpu, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Radio, RotateCcw } from 'lucide-react';
 import type {
   CarProfile,
   CoachSettings,
@@ -101,7 +101,6 @@ export function SimBridgeView({
   selectedSim,
   track,
   car,
-  settings,
   wsConnected,
   externalStreamActive = false,
   simStatus,
@@ -118,8 +117,6 @@ export function SimBridgeView({
   onToggleKeyboardDrive,
   onUpdateHardwareMapping,
   onCalibrateHardwareRest,
-  onTestCallout,
-  onOpenSettings,
   onTriggerFault,
   onManualPedalOverride,
   onChangeSessionPhaseOverride,
@@ -128,13 +125,13 @@ export function SimBridgeView({
   const [bindTarget, setBindTarget] = useState<BindTarget>(null);
   const [manualBrake, setManualBrake] = useState<number>(0);
   const [manualOverrideActive, setManualOverrideActive] = useState(false);
+  const [faultLabOpen, setFaultLabOpen] = useState(false);
   const baselineAxesRef = useRef<number[]>([]);
   const simInfo = SIM_GAMES.find((s) => s.id === selectedSim) ?? SIM_GAMES[0];
   const isRemotePreview =
     typeof window !== 'undefined' &&
     !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
-  // Auto-bind axis when user clicks Bind and moves wheel or pedal
   useEffect(() => {
     if (!bindTarget || !hardwareState.connected || hardwareState.sourceKind !== 'gamepad') {
       return;
@@ -186,7 +183,6 @@ export function SimBridgeView({
       return;
     }
 
-    // Check trigger button movement if standard controller
     if (
       bindTarget !== 'steering' &&
       hardwareState.isStandardMapping &&
@@ -299,8 +295,8 @@ export function SimBridgeView({
       if (resp.ok) {
         setPacketStatus(
           sample
-            ? `Sent ${sample.carName} @ ${sample.trackName} to ${data.delivered} cockpit client(s).`
-            : `Delivered test frame to ${data.delivered} connected cockpit client(s).`
+            ? `Sent ${sample.carName} @ ${sample.trackName} (${data.delivered} client(s)).`
+            : `Delivered test frame (${data.delivered} client(s)).`
         );
       } else {
         setPacketStatus(data.error || 'Failed to send telemetry packet.');
@@ -310,40 +306,91 @@ export function SimBridgeView({
     }
   };
 
-  return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Top Left 6 Columns: Live Telemetry Bridge & Auto Session Detection */}
-      <section className="rounded-lg border border-[#1B2230] bg-[#10141D] p-5 lg:col-span-6">
-        <div className="flex items-center justify-between border-b border-[#1B2230] pb-4">
-          <div>
-            <h1 className="font-display text-xl font-bold text-slate-100">
-              Sim Telemetry Bridge & Auto-Detect
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Connect {simInfo.name} ({simInfo.protocol}) to auto-detect car, track, and inputs
-            </p>
-          </div>
-          <span
-            className={`font-mono text-xs font-medium whitespace-nowrap shrink-0 ${
-              wsConnected ? 'text-emerald-400' : 'text-amber-400'
-            }`}
-          >
-            {wsConnected ? 'WebSocket Ready' : 'Connecting...'}
-          </span>
-        </div>
+  const connectionLabel =
+    externalStreamActive && simStatus?.connectionState !== 'in_pit'
+      ? 'Connected · On Track'
+      : simStatus?.gameRunning || externalStreamActive
+        ? simStatus?.connectionState === 'in_pit'
+          ? 'Game Open · In Garage'
+          : 'Game Open · Menus'
+        : 'Waiting for Sim';
 
-        <div className="mt-4 space-y-4 text-xs text-slate-300">
-          {/* Live Game Process & Telemetry Diagnostics */}
-          <div
-            data-testid="sim-diagnostics-card"
-            className="rounded-md border border-[#1B2230] bg-[#090B10] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-display text-sm font-semibold text-slate-100">
-                Live Simulator &amp; Telemetry Status
-              </div>
+  const bindingRows: Array<{
+    target: Exclude<BindTarget, null>;
+    label: string;
+    current: string;
+    inverted: boolean;
+    onToggleInvert: (checked: boolean) => void;
+  }> = [
+    {
+      target: 'steering',
+      label: 'Steering',
+      current: `Axis ${hardwareMapping.steeringAxis}`,
+      inverted: hardwareMapping.invertSteering,
+      onToggleInvert: (checked) => onUpdateHardwareMapping({ invertSteering: checked }),
+    },
+    {
+      target: 'throttle',
+      label: 'Throttle',
+      current:
+        hardwareMapping.throttleButton !== null
+          ? `Btn ${hardwareMapping.throttleButton}`
+          : `Axis ${hardwareMapping.throttleAxis ?? '—'}`,
+      inverted: hardwareMapping.invertThrottle,
+      onToggleInvert: (checked) => onUpdateHardwareMapping({ invertThrottle: checked }),
+    },
+    {
+      target: 'brake',
+      label: 'Brake',
+      current:
+        hardwareMapping.brakeButton !== null
+          ? `Btn ${hardwareMapping.brakeButton}`
+          : `Axis ${hardwareMapping.brakeAxis ?? '—'}`,
+      inverted: hardwareMapping.invertBrake,
+      onToggleInvert: (checked) => onUpdateHardwareMapping({ invertBrake: checked }),
+    },
+    {
+      target: 'clutch',
+      label: 'Clutch',
+      current:
+        hardwareMapping.clutchButton !== null
+          ? `Btn ${hardwareMapping.clutchButton}`
+          : `Axis ${hardwareMapping.clutchAxis ?? '—'}`,
+      inverted: hardwareMapping.invertClutch,
+      onToggleInvert: (checked) => onUpdateHardwareMapping({ invertClutch: checked }),
+    },
+  ];
+
+  return (
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-5 sm:pr-12">
+        <div>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-slate-100">
+            Connect Sim
+          </h2>
+          <p className="mt-1 text-[13px] text-slate-400">
+            Link {simInfo.name} for live telemetry, or bind a USB wheel and pedals directly.
+          </p>
+        </div>
+        <span
+          className={`text-xs font-medium whitespace-nowrap shrink-0 ${
+            wsConnected ? 'text-emerald-400' : 'text-amber-400'
+          }`}
+        >
+          {wsConnected ? 'Bridge Ready' : 'Connecting…'}
+        </span>
+      </div>
+
+      {/* Main 2-column flat layout — hairline dividers, zero nested boxes */}
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+        {/* Left: Sim Connection */}
+        <section className="space-y-6 lg:col-span-6" data-testid="sim-diagnostics-card">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-100">Telemetry Status</h3>
               <span
-                className={`font-mono text-[11px] font-semibold ${
+                className={`text-xs font-medium ${
                   externalStreamActive && simStatus?.connectionState !== 'in_pit'
                     ? 'text-emerald-400'
                     : simStatus?.gameRunning || externalStreamActive
@@ -351,289 +398,194 @@ export function SimBridgeView({
                       : 'text-slate-400'
                 }`}
               >
-                {externalStreamActive && simStatus?.connectionState !== 'in_pit'
-                  ? 'Connected · On Track'
-                  : simStatus?.gameRunning || externalStreamActive
-                    ? simStatus?.connectionState === 'in_pit'
-                      ? 'Game Open · In Garage'
-                      : 'Game Open · Menus'
-                    : 'Offline · Waiting for Sim'}
+                {connectionLabel}
               </span>
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-[11px]">
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Game Process</div>
-                <div className={simStatus?.gameRunning ? 'text-emerald-300' : 'text-slate-300'}>
-                  {simStatus?.gameRunning ? simStatus.gameName ?? 'Detected' : 'Not Running'}
+            <div className="grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-3 text-xs sm:grid-cols-4">
+              <div>
+                <div className="text-slate-500">Sim</div>
+                <div className="mt-0.5 font-medium text-slate-200">
+                  {simStatus?.gameRunning ? simStatus.gameName ?? 'Detected' : 'Not running'}
                 </div>
               </div>
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Session State</div>
-                <div className="text-slate-100">
+              <div>
+                <div className="text-slate-500">State</div>
+                <div className="mt-0.5 font-medium text-slate-200">
                   {simStatus?.connectionState === 'on_track'
-                    ? 'On Track (Live)'
+                    ? 'On Track'
                     : simStatus?.connectionState === 'in_pit'
-                      ? 'In Garage / Pits'
+                      ? 'In Pits'
                       : simStatus?.connectionState === 'menus'
-                        ? 'In Menus'
+                        ? 'Menus'
                         : 'Standby'}
                 </div>
               </div>
-              <div className="border-t border-[#1B2230] pt-2">
+              <div>
                 <div className="text-slate-500">Source</div>
-                <div className="text-cyan-300">
+                <div className="mt-0.5 font-mono text-cyan-300">
                   {simStatus?.source === 'lmu-rest'
-                    ? 'LMU REST (:6397)'
+                    ? 'LMU REST'
                     : simStatus?.source === 'shared-memory'
-                      ? 'Shared Memory'
+                      ? 'Shared Mem'
                       : simStatus?.source === 'udp-5606'
-                        ? 'UDP (:5606)'
+                        ? 'UDP :5606'
                         : '—'}
                 </div>
               </div>
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Telemetry</div>
-                <div className="text-slate-100">
+              <div>
+                <div className="text-slate-500">Data</div>
+                <div className="mt-0.5 font-medium text-slate-200">
                   {simStatus?.telemetryQuality === 'full'
-                    ? 'Full (Pedals/Tires)'
+                    ? 'Full'
                     : simStatus?.telemetryQuality === 'partial_rest'
-                      ? 'LMU Native REST'
+                      ? 'LMU Native'
                       : '—'}
                 </div>
               </div>
             </div>
 
-            {simStatus?.note && (
-              <p className="mt-2.5 text-[11px] text-slate-400">{simStatus.note}</p>
-            )}
+            {simStatus?.note && <p className="text-xs text-slate-400">{simStatus.note}</p>}
+
+            <p data-testid="lmu-legality-card" className="text-xs text-emerald-300/90">
+              ✓ Read-only telemetry — zero DLL injection, safe for online racing.
+            </p>
 
             {isRemotePreview && (
-              <div className="mt-3 rounded border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
-                You are viewing the remote Cloud Preview URL, which cannot inspect localhost:6397 or Windows game processes on your PC. Download and run the Windows Desktop App (.zip) locally on your PC for zero-config Le Mans Ultimate detection.
-              </div>
-            )}
-
-            <div
-              data-testid="lmu-legality-card"
-              className="mt-3 rounded border border-emerald-500/30 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-slate-300"
-            >
-              <div className="font-mono text-[11px] font-semibold text-emerald-300">
-                ✓ Le Mans Ultimate Anti-Cheat &amp; Fair-Play Safe (Read-Only)
-              </div>
-              <p className="mt-1 text-slate-400">
-                Reads LMU&apos;s native <code className="font-mono text-slate-300">LMU_Data</code> / <code className="font-mono text-slate-300">$LMU_Data$</code> shared memory, optional <code className="font-mono text-slate-300">$rFactor2SMMP_Telemetry$</code>, ACC <code className="font-mono text-slate-300">acpmf_*</code>, and built-in REST (<code className="font-mono text-slate-300">127.0.0.1:6397</code>) — identical in approach to Crew Chief, SimHub, and Coach Dave Delta. Zero DLL injection, zero game-file edits, zero RaceControl token scraping, and zero steering/pedal automation.
-              </p>
-            </div>
-          </div>
-
-          {/* Auto-Detection Status */}
-          <div className="rounded-md border border-[#1B2230] bg-[#090B10] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                <span className="font-display text-sm font-semibold text-slate-100">
-                  Automatic Car & Track Detection
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleAutoDetect}
-                className={`rounded border px-2.5 py-1 font-mono text-xs font-medium cursor-pointer whitespace-nowrap ${
-                  autoDetectEnabled
-                    ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-300'
-                    : 'border-[#273145] bg-[#10141D] text-slate-400'
-                }`}
-              >
-                {autoDetectEnabled ? 'Auto-Switch: ON' : 'Auto-Switch: OFF'}
-              </button>
-            </div>
-
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 font-mono text-[11px]">
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Active Sim</div>
-                <div className="text-slate-100">{simInfo.name}</div>
-              </div>
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Active Track</div>
-                <div className="text-slate-100">{track.name}</div>
-              </div>
-              <div className="border-t border-[#1B2230] pt-2">
-                <div className="text-slate-500">Active Car</div>
-                <div className="text-slate-100">{car.name}</div>
-              </div>
-            </div>
-
-            {detectedSession && (detectedSession.rawTrackName || detectedSession.rawCarName) && (
-              <p className="mt-2.5 font-mono text-[11px] text-emerald-400">
-                Last Bridge Metadata: {detectedSession.rawCarName ?? '—'} @{' '}
-                {detectedSession.rawTrackName ?? '—'} (Track match: {detectedSession.trackConfidence},
-                Car match: {detectedSession.carConfidence})
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+                Cloud Preview cannot see games running on your PC. Download the Windows app below for automatic Le Mans Ultimate detection.
               </p>
             )}
-
-            <div className="mt-3 border-t border-[#1B2230] pt-3">
-              <div className="mb-2 text-[11px] text-slate-400">
-                Test automatic Car & Track switching with simulated external telemetry packets:
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {SAMPLE_SESSION_PAYLOADS.map((sample) => (
-                  <button
-                    key={sample.id}
-                    type="button"
-                    onClick={() => handleSendTestPacket(sample)}
-                    data-testid={`test-autodetect-${sample.id}`}
-                    className="rounded border border-[#273145] bg-[#10141D] px-2.5 py-1.5 font-mono text-[11px] text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200 cursor-pointer whitespace-nowrap"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
 
-          {/* 1-Click Native Windows Desktop App (.exe) */}
-          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-4">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/icon.svg"
-                alt=""
-                width={24}
-                height={24}
-                className="h-6 w-6 rounded-md shrink-0"
-              />
-              <div className="font-display text-sm font-semibold text-emerald-200">
-                Native Windows Desktop App (ApexEngineer.exe — No Chrome Window)
-              </div>
-            </div>
-            <p className="mt-2 leading-relaxed text-slate-300">
-              Extract the ZIP and double-click <code className="font-mono text-emerald-200">ApexEngineer.exe</code> — opens fast in a dedicated native desktop window with the ApexEngineer icon (no Chrome tabs or black console), built-in LMU :6397 + UDP :5606 bridge, and optional 1-click Desktop shortcut.
+          {/* Primary Desktop App Download */}
+          <div className="space-y-3 border-t border-white/[0.06] pt-5">
+            <h3 className="text-sm font-semibold text-slate-100">Windows Desktop App</h3>
+            <p className="text-xs leading-relaxed text-slate-400">
+              Run <code className="font-mono text-slate-200">ApexEngineer.exe</code> locally for automatic LMU, rF2, and ACC telemetry with no browser tabs or setup scripts.
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <a
                 href="/api/download-desktop-bundle"
                 download="ApexEngineer-Windows.zip"
                 data-testid="download-desktop-zip-btn"
-                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 whitespace-nowrap"
+                className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download ApexEngineer.exe (.zip)</span>
+                <span>Download for Windows (.zip)</span>
               </a>
-              <span className="font-mono text-[11px] text-slate-400">
-                Includes Create_Desktop_Shortcut.bat &amp; apex-engineer.ico
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-md border border-[#1B2230] bg-[#090B10] p-4">
-            <div className="font-display text-sm font-semibold text-slate-100">
-              Local UDP Bridge Agent (LMU / rF2 / ACC / SimHub)
-            </div>
-            <p className="mt-1.5 leading-relaxed text-slate-400">
-              Forwards <code className="font-mono text-cyan-300">trackName</code>,{' '}
-              <code className="font-mono text-cyan-300">carName</code>,{' '}
-              <code className="font-mono text-cyan-300">trackLengthKm</code>, and live{' '}
-              <code className="font-mono text-cyan-300">throttle / brake / clutch / steeringRad</code>{' '}
-              from UDP port <code className="font-mono text-cyan-300">5606</code>.
-            </p>
-            <pre className="mt-2 overflow-x-auto rounded border border-[#1B2230] bg-[#0D111A] p-3 font-mono text-[11px] text-cyan-300">
-              node apex-engineer-bridge.mjs
-            </pre>
-            <div className="mt-3 flex flex-wrap gap-2">
               <a
                 href="/api/bridge/script"
                 download="apex-engineer-bridge.mjs"
-                className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 whitespace-nowrap"
+                className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download Bridge Script (.mjs)</span>
+                <span>Bridge Script (.mjs)</span>
               </a>
+            </div>
+          </div>
+
+          {/* Auto-Detection */}
+          <div className="space-y-3 border-t border-white/[0.06] pt-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">Auto-Detect Car &amp; Track</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Switch profile automatically when telemetry identifies a session.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => handleSendTestPacket()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#273145] bg-[#10141D] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/50 cursor-pointer whitespace-nowrap"
+                onClick={onToggleAutoDetect}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  autoDetectEnabled
+                    ? 'bg-cyan-500/15 text-cyan-300'
+                    : 'bg-white/[0.05] text-slate-400 hover:text-slate-200'
+                }`}
               >
-                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Send Current Session Packet</span>
+                {autoDetectEnabled ? 'Auto: ON' : 'Auto: OFF'}
               </button>
             </div>
-            {packetStatus && (
-              <p className="mt-2 font-mono text-xs text-emerald-400" role="status">
-                {packetStatus}
+
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-slate-500">Active Sim</div>
+                <div className="mt-0.5 font-medium text-slate-200">{simInfo.name}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Track</div>
+                <div className="mt-0.5 truncate font-medium text-slate-200">{track.name}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Car</div>
+                <div className="mt-0.5 truncate font-medium text-slate-200">{car.name}</div>
+              </div>
+            </div>
+
+            {detectedSession && (detectedSession.rawTrackName || detectedSession.rawCarName) && (
+              <p className="text-[11px] text-emerald-400">
+                Last detected: {detectedSession.rawCarName ?? '—'} @ {detectedSession.rawTrackName ?? '—'}
               </p>
             )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Top Right 6 Columns: Hardware Wheel, Pedals & Input Detector */}
-      <section className="rounded-lg border border-[#1B2230] bg-[#10141D] p-5 lg:col-span-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2230] pb-4">
-          <div>
-            <h2 className="font-display text-xl font-bold text-slate-100">
-              Live Wheel, Pedals & Input Detection
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Detects USB steering wheels, load-cell pedals, gamepads, or keyboard simultaneously
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleHardwareDrive}
-              className={`rounded border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
-                hardwareDriveEnabled
-                  ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-300'
-                  : 'border-[#273145] bg-[#090B10] text-slate-400'
-              }`}
-            >
-              {hardwareDriveEnabled ? 'Inject Inputs: ON' : 'Inject Inputs: OFF'}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleKeyboardDrive}
-              className={`rounded border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
-                keyboardDriveEnabled
-                  ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
-                  : 'border-[#273145] bg-[#090B10] text-slate-400'
-              }`}
-            >
-              {keyboardDriveEnabled ? 'WASD Drive: ON' : 'WASD Drive: OFF'}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 space-y-4">
-          {/* Connected Device Status + Live Pedal/Wheel Readouts */}
-          <div className="rounded-md border border-[#1B2230] bg-[#090B10] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        {/* Right: Wheel & Pedals */}
+        <section className="space-y-6 lg:col-span-6">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-100">Wheel &amp; Pedals</h3>
               <div className="flex items-center gap-2">
-                <Sliders className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                <span className="font-medium text-slate-100" data-testid="hardware-device-name">
-                  {hardwareState.connected
-                    ? hardwareState.deviceName
-                    : 'No USB Wheel / Controller Detected — press any pedal or button to wake'}
-                </span>
+                <button
+                  type="button"
+                  onClick={onToggleHardwareDrive}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    hardwareDriveEnabled
+                      ? 'bg-cyan-500/15 text-cyan-300'
+                      : 'bg-white/[0.05] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {hardwareDriveEnabled ? 'Wheel Input: ON' : 'Wheel Input: OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleKeyboardDrive}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    keyboardDriveEnabled
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-white/[0.05] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {keyboardDriveEnabled ? 'WASD: ON' : 'WASD: OFF'}
+                </button>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-xs">
+              <span className="text-slate-300" data-testid="hardware-device-name">
+                {hardwareState.connected
+                  ? hardwareState.deviceName
+                  : 'No USB device detected — press any pedal or button to wake.'}
+              </span>
               {hardwareState.connected && hardwareState.sourceKind === 'gamepad' && (
                 <button
                   type="button"
                   onClick={onCalibrateHardwareRest}
-                  className="rounded border border-[#273145] bg-[#10141D] px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-500/50 cursor-pointer whitespace-nowrap"
+                  className="text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer whitespace-nowrap"
                 >
-                  Zero Rest Pedals
+                  Zero rest pedals
                 </button>
               )}
             </div>
 
             {/* Live Bars */}
-            <div className="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-xs tabular-nums">
+            <div className="grid grid-cols-2 gap-4 pt-1 font-mono text-xs tabular-nums sm:grid-cols-4">
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex justify-between text-[11px]">
                   <span className="text-slate-400">Throttle</span>
                   <span className="text-emerald-400">{Math.round(hardwareState.throttle * 100)}%</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-sm bg-[#161B26]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
                     className="h-full bg-emerald-500 transition-all duration-75"
                     style={{ width: `${Math.round(hardwareState.throttle * 100)}%` }}
@@ -642,11 +594,11 @@ export function SimBridgeView({
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex justify-between text-[11px]">
                   <span className="text-slate-400">Brake</span>
                   <span className="text-rose-400">{Math.round(hardwareState.brake * 100)}%</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-sm bg-[#161B26]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
                     className="h-full bg-rose-500 transition-all duration-75"
                     style={{ width: `${Math.round(hardwareState.brake * 100)}%` }}
@@ -655,11 +607,11 @@ export function SimBridgeView({
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex justify-between text-[11px]">
                   <span className="text-slate-400">Clutch</span>
                   <span className="text-cyan-400">{Math.round(hardwareState.clutch * 100)}%</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-sm bg-[#161B26]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
                     className="h-full bg-cyan-400 transition-all duration-75"
                     style={{ width: `${Math.round(hardwareState.clutch * 100)}%` }}
@@ -668,203 +620,101 @@ export function SimBridgeView({
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex justify-between text-[11px]">
                   <span className="text-slate-400">Steer</span>
                   <span className="text-slate-200">{hardwareState.steeringDeg}°</span>
                 </div>
-                <div className="relative h-2 w-full overflow-hidden rounded-sm bg-[#161B26]">
-                  <div className="absolute left-1/2 top-0 h-full w-px bg-slate-600" />
+                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div className="absolute left-1/2 top-0 h-full w-px bg-slate-500" />
                   <div
-                    className="absolute top-0 h-full w-2 -translate-x-1/2 rounded-sm bg-cyan-400 transition-all duration-75"
+                    className="absolute top-0 h-full w-2 -translate-x-1/2 rounded-full bg-cyan-400 transition-all duration-75"
                     style={{ left: `${50 + hardwareState.steeringNormalized * 46}%` }}
                   />
                 </div>
               </div>
             </div>
-
-            {/* Raw Axes Monitor */}
-            {hardwareState.axes.length > 0 && (
-              <div className="mt-3 border-t border-[#1B2230] pt-2.5 font-mono text-[11px] text-slate-400">
-                Raw Axes:{' '}
-                {hardwareState.axes.map((a, i) => `A${i}=${a.toFixed(2)}`).join(' · ')}
-                {hardwareState.pressedButtons.length > 0 &&
-                  ` | Buttons: ${hardwareState.pressedButtons.join(', ')}`}
-              </div>
-            )}
           </div>
 
-          {/* One-Click Pedal & Wheel Binding */}
-          <div className="rounded-md border border-[#1B2230] bg-[#090B10] p-4 text-xs">
+          {/* Axis & Pedal Binding */}
+          <div className="space-y-2 border-t border-white/[0.06] pt-5">
             <div className="flex items-center justify-between">
-              <div className="font-display text-sm font-semibold text-slate-100">
-                Axis & Pedal Binding
-              </div>
+              <h3 className="text-sm font-semibold text-slate-100">Axis Binding</h3>
               {bindTarget && (
-                <span className="font-mono text-xs text-amber-300">
-                  Move or press {bindTarget.toUpperCase()} now...
+                <span className="text-xs font-medium text-amber-300">
+                  Move {bindTarget} now…
                 </span>
               )}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="flex items-center justify-between border-t border-[#1B2230] pt-2">
-                <div>
-                  <div className="text-slate-200">Steering</div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    Axis {hardwareMapping.steeringAxis}
+            <div className="divide-y divide-white/[0.05] border-t border-white/[0.06]">
+              {bindingRows.map((row) => (
+                <div key={row.target} className="flex items-center justify-between py-2.5 text-xs">
+                  <div className="flex items-center gap-3">
+                    <span className="w-16 font-medium text-slate-200">{row.label}</span>
+                    <span className="font-mono text-[11px] text-slate-500">{row.current}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={row.inverted}
+                      onClick={() => row.onToggleInvert(!row.inverted)}
+                      className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                        row.inverted
+                          ? 'bg-cyan-500/15 text-cyan-300'
+                          : 'bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-slate-200'
+                      }`}
+                    >
+                      {row.inverted ? 'Inverted' : 'Invert'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startAxisBind(row.target)}
+                      className={`h-7 rounded-md px-2.5 font-mono text-[11px] font-medium transition-colors cursor-pointer ${
+                        bindTarget === row.target
+                          ? 'bg-amber-500/20 text-amber-200'
+                          : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]'
+                      }`}
+                    >
+                      {bindTarget === row.target ? 'Listening…' : 'Bind'}
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hardwareMapping.invertSteering}
-                      onChange={(e) =>
-                        onUpdateHardwareMapping({ invertSteering: e.target.checked })
-                      }
-                      className="accent-cyan-500"
-                    />
-                    Invert
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => startAxisBind('steering')}
-                    className={`rounded border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-                      bindTarget === 'steering'
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-[#273145] bg-[#10141D] text-slate-200 hover:border-cyan-500/50'
-                    }`}
-                  >
-                    {bindTarget === 'steering' ? 'Listening...' : 'Bind'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-[#1B2230] pt-2">
-                <div>
-                  <div className="text-slate-200">Throttle</div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    {hardwareMapping.throttleButton !== null
-                      ? `Btn ${hardwareMapping.throttleButton}`
-                      : `Axis ${hardwareMapping.throttleAxis ?? '—'}`}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hardwareMapping.invertThrottle}
-                      onChange={(e) =>
-                        onUpdateHardwareMapping({ invertThrottle: e.target.checked })
-                      }
-                      className="accent-cyan-500"
-                    />
-                    Invert
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => startAxisBind('throttle')}
-                    className={`rounded border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-                      bindTarget === 'throttle'
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-[#273145] bg-[#10141D] text-slate-200 hover:border-cyan-500/50'
-                    }`}
-                  >
-                    {bindTarget === 'throttle' ? 'Listening...' : 'Bind'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-[#1B2230] pt-2">
-                <div>
-                  <div className="text-slate-200">Brake</div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    {hardwareMapping.brakeButton !== null
-                      ? `Btn ${hardwareMapping.brakeButton}`
-                      : `Axis ${hardwareMapping.brakeAxis ?? '—'}`}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hardwareMapping.invertBrake}
-                      onChange={(e) =>
-                        onUpdateHardwareMapping({ invertBrake: e.target.checked })
-                      }
-                      className="accent-cyan-500"
-                    />
-                    Invert
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => startAxisBind('brake')}
-                    className={`rounded border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-                      bindTarget === 'brake'
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-[#273145] bg-[#10141D] text-slate-200 hover:border-cyan-500/50'
-                    }`}
-                  >
-                    {bindTarget === 'brake' ? 'Listening...' : 'Bind'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-[#1B2230] pt-2">
-                <div>
-                  <div className="text-slate-200">Clutch</div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    {hardwareMapping.clutchButton !== null
-                      ? `Btn ${hardwareMapping.clutchButton}`
-                      : `Axis ${hardwareMapping.clutchAxis ?? '—'}`}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hardwareMapping.invertClutch}
-                      onChange={(e) =>
-                        onUpdateHardwareMapping({ invertClutch: e.target.checked })
-                      }
-                      className="accent-cyan-500"
-                    />
-                    Invert
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => startAxisBind('clutch')}
-                    className={`rounded border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-                      bindTarget === 'clutch'
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-[#273145] bg-[#10141D] text-slate-200 hover:border-cyan-500/50'
-                    }`}
-                  >
-                    {bindTarget === 'clutch' ? 'Listening...' : 'Bind'}
-                  </button>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* Bottom 12 Columns: Simulation & Fault Test Lab (moved out of Pit Wall) */}
+      {/* Bottom: Collapsible Practice Sandbox & Testing Tools */}
       {(onTriggerFault || onChangeSessionPhaseOverride) && (
         <section
-          className="rounded-lg border border-[#1B2230] bg-[#10141D] p-5 lg:col-span-12"
+          className="border-t border-white/[0.06] pt-5"
           data-testid="sim-fault-test-lab"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2230] pb-3.5">
-            <div>
-              <h2 className="font-display text-base font-bold text-slate-100">
-                Simulation Scenarios &amp; Fault Injection Lab
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Test spotter alerts, tire/brake warnings, fuel calls, manual braking, and session phase transitions offline
-              </p>
-            </div>
-            {onTriggerFault && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setFaultLabOpen((v) => !v)}
+              aria-expanded={faultLabOpen}
+              data-testid="toggle-fault-lab-btn"
+              className="flex flex-1 items-center gap-2.5 text-left cursor-pointer"
+            >
+              {faultLabOpen ? (
+                <ChevronDown className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+              )}
+              <div>
+                <h3 className="text-sm font-semibold text-slate-200">
+                  Practice Sandbox &amp; Scenario Testing
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Test simulated sessions, spotter hazards, and faults without launching the game.
+                </p>
+              </div>
+            </button>
+
+            {faultLabOpen && onTriggerFault && (
               <button
                 type="button"
                 onClick={() => {
@@ -873,7 +723,7 @@ export function SimBridgeView({
                   setManualBrake(0);
                   onManualPedalOverride?.(null, null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#273145] bg-[#090B10] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-300 hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Clear Fault</span>
@@ -881,158 +731,182 @@ export function SimBridgeView({
             )}
           </div>
 
-          <div className="mt-4 space-y-4">
-            {onChangeSessionPhaseOverride && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2230] pb-3.5">
-                <span className="text-xs font-medium text-slate-300">
-                  Session Phase Override (Practice / Qualifying / Race)
-                </span>
-                <div
-                  className="flex flex-wrap items-center gap-1 rounded-md border border-[#1B2230] bg-[#090B10] p-1"
-                  data-testid="session-phase-selector"
-                >
-                  {(
-                    [
-                      { id: 'auto', label: 'Auto (Live Sim)' },
-                      { id: 'practice', label: 'Practice' },
-                      { id: 'qualifying', label: 'Qualifying' },
-                      { id: 'race', label: 'Race' },
-                    ] as const
-                  ).map((opt) => (
+          {faultLabOpen && (
+            <div className="mt-5 space-y-5 pl-6">
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-slate-400">Simulated Telemetry Packets</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {SAMPLE_SESSION_PAYLOADS.map((sample) => (
                     <button
-                      key={opt.id}
+                      key={sample.id}
                       type="button"
-                      onClick={() => onChangeSessionPhaseOverride(opt.id)}
-                      data-testid={`session-phase-${opt.id}-btn`}
-                      aria-pressed={sessionPhaseOverride === opt.id}
-                      className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        sessionPhaseOverride === opt.id
-                          ? opt.id === 'race'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : opt.id === 'qualifying'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-cyan-500/20 text-cyan-300'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                      onClick={() => handleSendTestPacket(sample)}
+                      data-testid={`test-autodetect-${sample.id}`}
+                      className="rounded-lg border border-white/[0.08] px-3 py-1.5 font-mono text-[11px] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {opt.label}
+                      {sample.label}
                     </button>
                   ))}
-                </div>
-              </div>
-            )}
-
-            {onTriggerFault && (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div>
-                  <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                    Spotter &amp; Track Hazards
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: 'side_by_side', label: 'Car Left', testid: 'sim-side-by-side-btn', tone: 'rose' },
-                      { id: 'side_by_side_right', label: 'Car Right', testid: 'sim-car-right-btn', tone: 'rose' },
-                      { id: 'crash_ahead', label: 'Accident Ahead', testid: 'sim-crash-ahead-btn', tone: 'amber' },
-                      { id: 'rival_attack', label: 'Rival Passing Behind', testid: 'sim-rival-attack-btn', tone: 'amber' },
-                      { id: 'attack_chance', label: 'Attack Opportunity', testid: 'sim-attack-chance-btn', tone: 'emerald' },
-                    ].map((btn) => (
-                      <button
-                        key={btn.id}
-                        type="button"
-                        onClick={() => onTriggerFault(btn.id as SimScenarioFault)}
-                        data-testid={btn.testid}
-                        className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                          activeFault === btn.id
-                            ? btn.tone === 'rose'
-                              ? 'border-rose-400 bg-rose-500/15 text-rose-200'
-                              : btn.tone === 'emerald'
-                                ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                                : 'border-amber-400 bg-amber-500/15 text-amber-200'
-                            : 'border-[#273145] bg-[#090B10] text-slate-200 hover:border-cyan-500/50'
-                        }`}
-                      >
-                        {btn.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                    Driving &amp; Car Faults
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: 'late_brake', label: 'Late Brake' },
-                      { id: 'lockup', label: 'Front Lockup' },
-                      { id: 'snap_oversteer', label: 'Exit Snap' },
-                      { id: 'self_crash', label: 'Simulate Crash', testid: 'sim-self-crash-btn', tone: 'rose' },
-                      { id: 'cold_tires', label: 'Cold Tires', testid: 'sim-cold-tires-btn' },
-                      { id: 'overheat_tires', label: 'Tire Overheat', testid: 'sim-overheat-tires-btn' },
-                      { id: 'degraded_tires', label: 'Worn Tires', testid: 'sim-degraded-tires-btn' },
-                      { id: 'brake_overheat', label: 'Brake Overheat', testid: 'sim-brake-overheat-btn' },
-                      { id: 'low_fuel', label: 'Low Fuel', testid: 'sim-low-fuel-btn' },
-                      { id: 'formation_lap', label: 'Formation Lap', testid: 'sim-formation-lap-btn' },
-                      { id: 'pit_speeding', label: 'Pit Speeding', testid: 'sim-pit-speeding-btn', tone: 'rose' },
-                    ].map((btn) => (
-                      <button
-                        key={btn.id}
-                        type="button"
-                        onClick={() => onTriggerFault(btn.id as SimScenarioFault)}
-                        data-testid={btn.testid}
-                        className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                          activeFault === btn.id
-                            ? btn.tone === 'rose'
-                              ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                              : 'border-amber-400 bg-amber-500/15 text-amber-200'
-                            : btn.tone === 'rose'
-                              ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:border-rose-400'
-                              : 'border-[#273145] bg-[#090B10] text-slate-200 hover:border-cyan-500/50'
-                        }`}
-                      >
-                        {btn.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {onManualPedalOverride && (
-              <div className="flex flex-wrap items-center gap-4 border-t border-[#1B2230] pt-3.5">
-                <label htmlFor="manual-brake-override" className="text-xs font-medium text-slate-300">
-                  Manual Brake Override ({manualOverrideActive ? `${Math.round(manualBrake * 100)}%` : 'Auto'})
-                </label>
-                <input
-                  id="manual-brake-override"
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(manualBrake * 100)}
-                  onChange={(e) => {
-                    const v = Number(e.target.value) / 100;
-                    setManualBrake(v);
-                    setManualOverrideActive(v > 0);
-                    onManualPedalOverride(v > 0 ? v : null, null);
-                  }}
-                  className="h-1.5 w-48 accent-rose-500 cursor-pointer"
-                />
-                {manualOverrideActive && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setManualOverrideActive(false);
-                      setManualBrake(0);
-                      onManualPedalOverride(null, null);
-                    }}
-                    className="text-xs text-cyan-400 hover:underline cursor-pointer"
+                    onClick={() => handleSendTestPacket()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Release
+                    <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Send Current Session</span>
                   </button>
+                </div>
+                {packetStatus && (
+                  <p className="text-xs text-emerald-400" role="status">
+                    {packetStatus}
+                  </p>
                 )}
               </div>
-            )}
-          </div>
+
+              {onChangeSessionPhaseOverride && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.05] pt-4">
+                  <span className="text-xs font-medium text-slate-400">Session Phase Override</span>
+                  <div
+                    className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-1"
+                    data-testid="session-phase-selector"
+                  >
+                    {(
+                      [
+                        { id: 'auto', label: 'Auto' },
+                        { id: 'practice', label: 'Practice' },
+                        { id: 'qualifying', label: 'Qualifying' },
+                        { id: 'race', label: 'Race' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChangeSessionPhaseOverride(opt.id)}
+                        data-testid={`session-phase-${opt.id}-btn`}
+                        aria-pressed={sessionPhaseOverride === opt.id}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          sessionPhaseOverride === opt.id
+                            ? 'bg-cyan-500/20 text-cyan-200'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {onTriggerFault && (
+                <div className="grid grid-cols-1 gap-5 border-t border-white/[0.05] pt-4 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-slate-400">Spotter &amp; Track Hazards</div>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { id: 'side_by_side', label: 'Car Left', testid: 'sim-side-by-side-btn', tone: 'rose' },
+                        { id: 'side_by_side_right', label: 'Car Right', testid: 'sim-car-right-btn', tone: 'rose' },
+                        { id: 'crash_ahead', label: 'Accident Ahead', testid: 'sim-crash-ahead-btn', tone: 'amber' },
+                        { id: 'rival_attack', label: 'Rival Passing Behind', testid: 'sim-rival-attack-btn', tone: 'amber' },
+                        { id: 'attack_chance', label: 'Attack Opportunity', testid: 'sim-attack-chance-btn', tone: 'emerald' },
+                      ].map((btn) => (
+                        <button
+                          key={btn.id}
+                          type="button"
+                          onClick={() => onTriggerFault(btn.id as SimScenarioFault)}
+                          data-testid={btn.testid}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            activeFault === btn.id
+                              ? btn.tone === 'rose'
+                                ? 'border-rose-400 bg-rose-500/15 text-rose-200'
+                                : btn.tone === 'emerald'
+                                  ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-amber-400 bg-amber-500/15 text-amber-200'
+                              : 'border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
+                          }`}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-slate-400">Driving &amp; Car Faults</div>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { id: 'late_brake', label: 'Late Brake' },
+                        { id: 'lockup', label: 'Front Lockup' },
+                        { id: 'snap_oversteer', label: 'Exit Snap' },
+                        { id: 'self_crash', label: 'Simulate Crash', testid: 'sim-self-crash-btn', tone: 'rose' },
+                        { id: 'cold_tires', label: 'Cold Tires', testid: 'sim-cold-tires-btn' },
+                        { id: 'overheat_tires', label: 'Tire Overheat', testid: 'sim-overheat-tires-btn' },
+                        { id: 'degraded_tires', label: 'Worn Tires', testid: 'sim-degraded-tires-btn' },
+                        { id: 'brake_overheat', label: 'Brake Overheat', testid: 'sim-brake-overheat-btn' },
+                        { id: 'low_fuel', label: 'Low Fuel', testid: 'sim-low-fuel-btn' },
+                        { id: 'formation_lap', label: 'Formation Lap', testid: 'sim-formation-lap-btn' },
+                        { id: 'pit_speeding', label: 'Pit Speeding', testid: 'sim-pit-speeding-btn', tone: 'rose' },
+                        { id: 'rain_onset', label: 'Rain Onset', testid: 'sim-rain-onset-btn' },
+                        { id: 'drying_track', label: 'Drying Track', testid: 'sim-drying-track-btn' },
+                      ].map((btn) => (
+                        <button
+                          key={btn.id}
+                          type="button"
+                          onClick={() => onTriggerFault(btn.id as SimScenarioFault)}
+                          data-testid={btn.testid}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            activeFault === btn.id
+                              ? btn.tone === 'rose'
+                                ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+                                : 'border-amber-400 bg-amber-500/15 text-amber-200'
+                              : btn.tone === 'rose'
+                                ? 'border-rose-500/35 text-rose-200 hover:border-rose-400'
+                                : 'border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
+                          }`}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {onManualPedalOverride && (
+                <div className="flex flex-wrap items-center gap-4 border-t border-white/[0.05] pt-4">
+                  <label htmlFor="manual-brake-override" className="text-xs font-medium text-slate-400">
+                    Manual Brake Override ({manualOverrideActive ? `${Math.round(manualBrake * 100)}%` : 'Auto'})
+                  </label>
+                  <input
+                    id="manual-brake-override"
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(manualBrake * 100)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value) / 100;
+                      setManualBrake(v);
+                      setManualOverrideActive(v > 0);
+                      onManualPedalOverride(v > 0 ? v : null, null);
+                    }}
+                    className="h-1.5 w-48 accent-rose-500 cursor-pointer"
+                  />
+                  {manualOverrideActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualOverrideActive(false);
+                        setManualBrake(0);
+                        onManualPedalOverride(null, null);
+                      }}
+                      className="text-xs text-cyan-400 hover:underline cursor-pointer"
+                    >
+                      Release
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>

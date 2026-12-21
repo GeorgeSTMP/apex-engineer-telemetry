@@ -77,7 +77,7 @@ test('formatAiStatusDisplay reports active key status clearly in English', () =>
   assert.equal(en.effectiveStatus, 'ready');
   assert.equal(en.tone, 'emerald');
   assert.equal(en.pillLabel, 'API Key: Active');
-  assert.equal(en.sourceLabel, '00_ADD_API_KEY_HERE.txt');
+  assert.equal(en.sourceLabel, 'Configured (local)');
   assert.equal(en.bannerTitle, null);
 });
 
@@ -163,7 +163,7 @@ test('formatAiStatusDisplay flags invalid API keys clearly', () => {
   const invalidDisplay = formatAiStatusDisplay(invalidState, 'en');
   assert.equal(invalidDisplay.tone, 'rose');
   assert.equal(invalidDisplay.pillLabel, 'API Key Invalid');
-  assert.match(invalidDisplay.bannerDetail ?? '', /00_ADD_API_KEY_HERE\.txt/);
+  assert.match(invalidDisplay.bannerDetail ?? '', /Gemini configuration/);
 });
 
 test('formatAvailableAtClock and formatRemainingDuration format exact times accurately in English', () => {

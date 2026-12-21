@@ -112,7 +112,7 @@ export function CockpitHudView({
   const focusHeading = isInGarageNow
     ? 'In Garage / Pit Lane'
     : !externalStreamActive && !isLiveRunning
-      ? 'Standby — Ready on Grid'
+      ? 'Ready on Grid'
       : formatCornerLabel(activeCorner || upcomingCorner, 'en');
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -124,40 +124,40 @@ export function CockpitHudView({
   };
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4" data-testid="cockpit-hud-view">
-      {/* Top Distraction-Free Cockpit Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1B2230] bg-[#10141D] px-4 py-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="mx-auto flex max-w-5xl flex-col gap-5" data-testid="cockpit-hud-view">
+      {/* Flat Top Status Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onOpenPitWall}
             data-testid="cockpit-back-pitwall-btn"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#273145] bg-[#090B10] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-300 hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Pit Wall</span>
           </button>
           <div className="min-w-0">
-            <div className="font-display text-sm font-semibold text-slate-100 truncate">
+            <div className="truncate font-display text-base font-semibold text-slate-100">
               {focusHeading}
             </div>
-            <div className="text-xs text-slate-400 truncate">
+            <div className="truncate text-xs text-slate-400">
               {activeCorner ? activeCorner.coachingCue : upcomingCorner.coachingCue}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-5 font-mono text-xs tabular-nums shrink-0">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-5 gap-y-1.5 font-mono text-xs tabular-nums">
           <div>
-            <span className="text-slate-500">LAP </span>
+            <span className="text-slate-500">Lap </span>
             <span className="font-semibold text-slate-100" data-testid="live-lap-number">
               {frame.lapNumber}
             </span>
           </div>
           <div>
-            <span className="text-slate-500">FUEL </span>
+            <span className="text-slate-500">Fuel </span>
             <span className="font-semibold text-slate-100">
-              {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)}Laps)
+              {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)}L)
             </span>
           </div>
           {car.carClass === 'Hypercar' && typeof frame.virtualEnergyPct === 'number' && (
@@ -173,7 +173,7 @@ export function CockpitHudView({
             </div>
           )}
           <div>
-            <span className="text-slate-500">BOX </span>
+            <span className="text-slate-500">Box </span>
             <span
               data-testid="cockpit-box-call"
               className={
@@ -186,7 +186,7 @@ export function CockpitHudView({
             </span>
           </div>
           <div data-testid="cockpit-pit-tire-call">
-            <span className="text-slate-500">MFD TIRE </span>
+            <span className="text-slate-500">MFD </span>
             <span className="font-semibold text-cyan-300">{pitStrategy.pitTireCallHeadline}</span>
           </div>
           <span
@@ -201,20 +201,20 @@ export function CockpitHudView({
             {frame.flagState === 'yellow'
               ? 'YELLOW'
               : frame.flagState === 'blue'
-                ? 'BLUE FLAG'
+                ? 'BLUE'
                 : 'GREEN'}
           </span>
         </div>
       </div>
 
-      {/* Primary Driver Focal Plane: Delta, Speed, Gear & RPM */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <section className="flex flex-col justify-between rounded-lg border border-[#1B2230] bg-[#10141D] p-5 lg:col-span-8">
-          <div className="grid grid-cols-3 items-baseline gap-4 border-b border-[#1B2230] pb-4 font-mono tabular-nums">
+      {/* Primary Driver Focal Plane */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section className="flex flex-col justify-between rounded-xl border border-white/[0.06] bg-[#101520] p-6 lg:col-span-8">
+          <div className="grid grid-cols-3 items-baseline gap-4 border-b border-white/[0.06] pb-5 font-mono tabular-nums">
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-500">Delta to Ref</div>
+              <div className="font-sans text-xs font-medium text-slate-400">Delta to Ref</div>
               <div
-                className={`mt-1 text-4xl sm:text-5xl font-bold tracking-tight ${
+                className={`mt-1.5 text-4xl font-bold tracking-tight sm:text-5xl ${
                   frame.deltaSec <= 0 ? 'text-emerald-400' : 'text-amber-400'
                 }`}
                 data-testid="live-delta"
@@ -224,9 +224,9 @@ export function CockpitHudView({
             </div>
 
             <div className="text-center">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500">Speed</div>
+              <div className="font-sans text-xs font-medium text-slate-400">Speed</div>
               <div
-                className="mt-1 text-4xl sm:text-5xl font-bold tracking-tight text-slate-100"
+                className="mt-1.5 text-4xl font-bold tracking-tight text-slate-100 sm:text-5xl"
                 data-testid="live-speed"
               >
                 {Math.round(frame.speedKmh)}
@@ -235,9 +235,9 @@ export function CockpitHudView({
             </div>
 
             <div className="text-right">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500">Gear</div>
+              <div className="font-sans text-xs font-medium text-slate-400">Gear</div>
               <div
-                className="mt-1 text-4xl sm:text-5xl font-bold tracking-tight text-cyan-400"
+                className="mt-1.5 text-4xl font-bold tracking-tight text-cyan-400 sm:text-5xl"
                 data-testid="live-gear"
               >
                 {frame.gear === 0 ? 'N' : frame.gear}
@@ -245,15 +245,15 @@ export function CockpitHudView({
             </div>
           </div>
 
-          {/* RPM Shift Bar */}
-          <div className="mt-4">
-            <div className="mb-1 flex justify-between font-mono text-[11px] tabular-nums text-slate-400">
+          {/* RPM Bar */}
+          <div className="mt-5">
+            <div className="mb-1.5 flex justify-between text-xs text-slate-400">
               <span>Engine RPM</span>
-              <span>
+              <span className="font-mono tabular-nums">
                 {frame.rpm} / {frame.maxRpm}
               </span>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-sm bg-[#090B10]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
               <div
                 className={`h-full transition-all duration-75 ${
                   rpmPct > 92 ? 'bg-rose-500' : rpmPct > 82 ? 'bg-amber-400' : 'bg-cyan-400'
@@ -263,18 +263,23 @@ export function CockpitHudView({
             </div>
           </div>
 
-          {/* Trophi.ai Live Reference vs You Pedal Ghost Ribbon */}
-          <div className="mt-5" data-testid="live-pedal-ribbon">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+          {/* Pedal Trace — flat surface, no inner border box */}
+          <div className="mt-6" data-testid="live-pedal-ribbon">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-3">
-                <span className="uppercase tracking-wider text-slate-300 font-semibold">
-                  Pedal Trace (You vs Pro Ref)
+                <span className="font-medium text-slate-200">Pedal Trace vs Ref</span>
+                <span className="font-mono text-emerald-400 tabular-nums">
+                  Thr {Math.round(frame.throttle * 100)}%
                 </span>
-                <span className="text-emerald-400">― Thr {Math.round(frame.throttle * 100)}%</span>
-                <span className="text-rose-400">― Brk {Math.round(frame.brake * 100)}%</span>
-                <span className="text-slate-400">-- Ref Ghost</span>
+                <span className="font-mono text-rose-400 tabular-nums">
+                  Brk {Math.round(frame.brake * 100)}%
+                </span>
               </div>
-              <span className={pedalPaths.hasOverlapNow ? 'text-amber-400 font-semibold' : 'text-slate-500'}>
+              <span
+                className={`font-mono text-[11px] ${
+                  pedalPaths.hasOverlapNow ? 'font-semibold text-amber-400' : 'text-slate-500'
+                }`}
+              >
                 {pedalPaths.hasOverlapNow
                   ? 'Pedal Overlap'
                   : frame.absActive
@@ -284,7 +289,7 @@ export function CockpitHudView({
                       : 'Clean Trace'}
               </span>
             </div>
-            <div className="rounded-md border border-[#1B2230] bg-[#090B10] p-2">
+            <div className="rounded-lg bg-[#0A0E16] p-2">
               <svg
                 viewBox={`0 0 ${pedalPaths.w} ${pedalPaths.h}`}
                 preserveAspectRatio="none"
@@ -325,8 +330,8 @@ export function CockpitHudView({
             </div>
           </div>
 
-          {/* 4-Corner Compact Tire Temp Strip */}
-          <div className="mt-4 grid grid-cols-4 divide-x divide-[#1B2230] border-t border-[#1B2230] pt-3 font-mono text-xs tabular-nums">
+          {/* 4-Corner Tire Temp Strip */}
+          <div className="mt-5 grid grid-cols-4 divide-x divide-white/[0.06] border-t border-white/[0.06] pt-4 font-mono text-xs tabular-nums">
             {(['fl', 'fr', 'rl', 'rr'] as const).map((k, idx) => {
               const t = frame.tireTempC[k];
               const w = frame.tireWearPct[k];
@@ -337,29 +342,29 @@ export function CockpitHudView({
                     ? 'text-rose-400'
                     : 'text-emerald-400';
               return (
-                <div key={k} className={idx > 0 ? 'pl-3' : ''}>
-                  <div className="text-[10px] uppercase text-slate-500">{k.toUpperCase()}</div>
-                  <div className={`text-sm font-semibold ${tone}`}>{t.toFixed(0)}°C</div>
-                  <div className="text-[10px] text-slate-500">Wear {w.toFixed(0)}%</div>
+                <div key={k} className={idx > 0 ? 'pl-4' : ''}>
+                  <div className="text-[11px] text-slate-500">{k.toUpperCase()}</div>
+                  <div className={`mt-0.5 text-sm font-semibold ${tone}`}>{t.toFixed(0)}°C</div>
+                  <div className="text-[11px] text-slate-500">Wear {w.toFixed(0)}%</div>
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* Right 4 Cols: Track Minimap + Live Engineer Voice Comms */}
-        <aside className="flex flex-col justify-between gap-4 rounded-lg border border-[#1B2230] bg-[#10141D] p-5 lg:col-span-4">
+        {/* Right: Track Minimap + Live Engineer Voice Comms */}
+        <aside className="flex flex-col justify-between gap-5 rounded-xl border border-white/[0.06] bg-[#101520] p-6 lg:col-span-4">
           <div>
-            <div className="flex items-center justify-between border-b border-[#1B2230] pb-2.5">
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
               <span className="font-display text-sm font-semibold text-slate-100">{track.name}</span>
-              <span className="font-mono text-[11px] text-slate-400">
+              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                 {Math.round(frame.lapDistPct * track.lengthKm * 1000)}m
               </span>
             </div>
             <svg
               viewBox={track.svgViewBox}
               preserveAspectRatio="xMidYMid meet"
-              className="mx-auto mt-3 h-[170px] w-full"
+              className="mx-auto mt-4 h-[170px] w-full"
               aria-label={`${track.name} live track map`}
               data-testid="track-map-svg"
             >
@@ -383,19 +388,19 @@ export function CockpitHudView({
             </svg>
           </div>
 
-          <div className="border-t border-[#1B2230] pt-3">
+          <div className="border-t border-white/[0.06] pt-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-400" data-testid="live-voice-status-text">
                 {liveVoiceStatus === 'listening'
                   ? liveVoicePhase === 'user_speaking'
-                    ? 'Hearing you...'
+                    ? 'Hearing you…'
                     : liveVoicePhase === 'thinking'
-                      ? 'Engineer thinking...'
+                      ? 'Engineer thinking…'
                       : 'Live Voice ON'
                   : liveVoiceStatus === 'speaking'
                     ? 'Engineer speaking'
                     : liveVoiceStatus === 'connecting'
-                      ? 'Connecting...'
+                      ? 'Connecting…'
                       : 'Pit Radio'}
               </span>
               <div className="flex items-center gap-1.5">
@@ -403,10 +408,10 @@ export function CockpitHudView({
                   type="button"
                   onClick={onToggleLiveVoice}
                   data-testid="live-voice-toggle"
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     liveVoiceStatus === 'listening' || liveVoiceStatus === 'speaking'
-                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-                      : 'border-cyan-500 bg-cyan-500 text-slate-950 hover:bg-cyan-400'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
                   }`}
                 >
                   {liveVoiceStatus === 'listening' || liveVoiceStatus === 'speaking' ? (
@@ -425,7 +430,7 @@ export function CockpitHudView({
                   type="button"
                   onClick={() => onUpdateSettings({ voiceEnabled: !settings.voiceEnabled })}
                   aria-label={settings.voiceEnabled ? 'Mute voice radio' : 'Enable voice radio'}
-                  className="inline-flex items-center rounded-md border border-[#273145] bg-[#090B10] p-1.5 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-cyan-300 transition-colors cursor-pointer"
                 >
                   {settings.voiceEnabled ? (
                     <Volume2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
@@ -436,7 +441,7 @@ export function CockpitHudView({
               </div>
             </div>
 
-            <p className="mt-2.5 min-h-[44px] text-sm leading-snug text-slate-100" data-testid="pit-radio-feed">
+            <p className="mt-3 min-h-[44px] text-sm leading-relaxed text-slate-100" data-testid="pit-radio-feed">
               {latestCallout ? latestCallout.message : 'Radio quiet — engineer standing by.'}
             </p>
 
@@ -445,22 +450,38 @@ export function CockpitHudView({
                 type="text"
                 value={questionInput}
                 onChange={(e) => setQuestionInput(e.target.value)}
-                placeholder="Ask engineer..."
+                placeholder="Ask engineer…"
                 aria-label="Ask race engineer on pit radio"
-                className="h-8 flex-1 rounded-md border border-[#273145] bg-[#090B10] px-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                className="h-9 flex-1 rounded-lg border border-white/[0.08] bg-[#0A0E16] px-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!questionInput.trim() || isAskingEngineer}
                 aria-label="Send pit radio message"
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-cyan-500 px-2.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-cyan-500 px-3 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Send className="h-3 w-3" aria-hidden="true" />
-                <span>{isAskingEngineer ? '...' : 'Send'}</span>
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isAskingEngineer ? '…' : 'Send'}</span>
               </button>
             </form>
           </div>
         </aside>
+      </div>
+
+      {/* Quiet Flat Rig Hotkeys Line */}
+      <div
+        data-testid="cockpit-hotkeys-bar"
+        className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3.5 text-xs text-slate-500"
+      >
+        <span className="font-medium text-slate-400">Shortcuts</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">P</kbd> Pit Wall</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">T</kbd> Telemetry</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">V</kbd> Live Voice</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">M</kbd> Mute</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">R</kbd> Pit Check</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">?</kbd> Guide</span>
+        </div>
       </div>
     </div>
   );

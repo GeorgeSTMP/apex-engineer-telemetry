@@ -1,5 +1,6 @@
 import { parseLmuNumericSession } from './sessionPhase.ts';
-import type { OpponentCar, SimGameId, SimSessionType, TelemetryFrame } from '../types/telemetry.ts';
+import { normalizeCarClass } from './lmuKnowledge.ts';
+import type { CarClass, OpponentCar, SimGameId, SimSessionType, TelemetryFrame } from '../types/telemetry.ts';
 
 /**
  * Verified 4-byte packed (#pragma pack(4)) binary layout constants for:
@@ -44,6 +45,11 @@ export const RF2_COMMON_STRUCTS = {
   SCOR_YELLOW_FLAG_OFF: 109,
   SCOR_SECTOR_FLAG_OFF: 110, // 3 bytes
   SCOR_IN_REALTIME_OFF: 115,
+  SCOR_RAINING_OFF: 220, // double (0..1)
+  SCOR_AMBIENT_TEMP_OFF: 228, // double (Celsius)
+  SCOR_TRACK_TEMP_OFF: 236, // double (Celsius)
+  SCOR_MIN_PATH_WETNESS_OFF: 268, // double (0..1)
+  SCOR_MAX_PATH_WETNESS_OFF: 276, // double (0..1)
 
   VEH_SCOR_SIZE: 584,
   VSCOR_ID_OFF: 0,
@@ -120,11 +126,8 @@ export function clamp01(val: number): number {
   return Math.max(0, Math.min(1, val));
 }
 
-export function normalizeLmuClass(raw?: string): 'Hypercar' | 'LMP2' | 'LMGT3' {
-  const s = String(raw || '').toLowerCase();
-  if (s.includes('lmp2') || s.includes('oreca')) return 'LMP2';
-  if (s.includes('gt3') || s.includes('gte') || s.includes('lmgt3')) return 'LMGT3';
-  return 'Hypercar';
+export function normalizeLmuClass(raw?: string): CarClass {
+  return normalizeCarClass(raw);
 }
 
 export function computeWheelSlipFraction(
@@ -306,6 +309,33 @@ function parseVehicleAndScoringCore(params: {
   const secFlag1 = readI8(scorView, scorInfoOffset + C.SCOR_SECTOR_FLAG_OFF + 1, 0);
   const secFlag2 = readI8(scorView, scorInfoOffset + C.SCOR_SECTOR_FLAG_OFF + 2, 0);
   const inRealtime = readU8(scorView, scorInfoOffset + C.SCOR_IN_REALTIME_OFF, 0) === 1;
+
+  const rawRaining = readF64(scorView, scorInfoOffset + C.SCOR_RAINING_OFF, 0);
+  const rawAmbientTemp = readF64(scorView, scorInfoOffset + C.SCOR_AMBIENT_TEMP_OFF, 0);
+  const rawTrackTemp = readF64(scorView, scorInfoOffset + C.SCOR_TRACK_TEMP_OFF, 0);
+  const rawMinWet = readF64(scorView, scorInfoOffset + C.SCOR_MIN_PATH_WETNESS_OFF, 0);
+  const rawMaxWet = readF64(scorView, scorInfoOffset + C.SCOR_MAX_PATH_WETNESS_OFF, 0);
+
+  const rainIntensityPct =
+    Number.isFinite(rawRaining) && rawRaining > 0 && rawRaining <= 1.05
+      ? Math.round(Math.min(1, rawRaining) * 100)
+      : undefined;
+  const bestWetRaw = Math.max(
+    Number.isFinite(rawMinWet) && rawMinWet >= 0 && rawMinWet <= 1.05 ? rawMinWet : 0,
+    Number.isFinite(rawMaxWet) && rawMaxWet >= 0 && rawMaxWet <= 1.05 ? rawMaxWet * 0.85 : 0
+  );
+  const trackWetnessPct =
+    bestWetRaw > 0 || (rainIntensityPct !== undefined && rainIntensityPct > 0)
+      ? Math.round(Math.min(1, bestWetRaw) * 100)
+      : undefined;
+  const ambientTempC =
+    Number.isFinite(rawAmbientTemp) && rawAmbientTemp > -10 && rawAmbientTemp < 65 && rawAmbientTemp !== 0
+      ? Math.round(rawAmbientTemp * 10) / 10
+      : undefined;
+  const trackTempC =
+    Number.isFinite(rawTrackTemp) && rawTrackTemp > -10 && rawTrackTemp < 85 && rawTrackTemp !== 0
+      ? Math.round(rawTrackTemp * 10) / 10
+      : undefined;
 
   let sessionType = parseLmuNumericSession(sessionCode);
   let rawSessionName: string | null =
@@ -662,6 +692,10 @@ function parseVehicleAndScoringCore(params: {
       ...(posZ !== undefined ? { posZ } : {}),
       ...(playerPosition !== undefined ? { playerPosition } : {}),
       ...(fieldSize !== undefined ? { fieldSize } : {}),
+      ...(trackWetnessPct !== undefined ? { trackWetnessPct } : {}),
+      ...(rainIntensityPct !== undefined ? { rainIntensityPct } : {}),
+      ...(ambientTempC !== undefined ? { ambientTempC } : {}),
+      ...(trackTempC !== undefined ? { trackTempC } : {}),
       opponents,
       telemetrySource: 'shared-memory',
       sensorCaps: {

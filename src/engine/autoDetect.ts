@@ -112,15 +112,42 @@ const CAR_ALIASES: Record<string, string[]> = {
   toyota_gr010: ['toyota gr010', 'gr010', 'toyota gazoo', 'gazoo racing 7', 'gazoo racing 8'],
   cadillac_vseries_r: ['cadillac v series', 'cadillac vseries', 'v series r', 'cadillac racing', 'whelen'],
   bmw_m_hybrid_v8: ['bmw m hybrid', 'hybrid v8', 'bmw m team wrt', 'wrt 15', 'wrt 20'],
-  corvette_z06_gt3r: ['corvette z06', 'z06 lmgt3', 'z06 gt3', 'chevrolet corvette', 'tf sport 33', 'tf sport 81', 'tf sport 82', 'corvette'],
+  peugeot_9x8_2024: [
+    'peugeot totalenergies 9x8 2024',
+    'peugeot totalenergies 2024',
+    'peugeot 9x8 2024',
+    '9x8 2024',
+    '9x8 evo',
+    '9x8 wing',
+  ],
+  peugeot_9x8: ['peugeot totalenergies 2023', 'peugeot 9x8 2023', 'peugeot 9x8', '9x8'],
+  alpine_a424: ['alpine a424', 'a424', 'alpine endurance', 'alpine 35', 'alpine 36'],
+  lamborghini_sc63: ['lamborghini sc63', 'sc63', 'iron lynx 63', 'lamborghini iron lynx'],
+  isotta_fraschini_tipo6: ['isotta fraschini', 'tipo 6', 'tipo 6c', 'duqueine isotta', 'isotta 11'],
+  glickenhaus_scg007: ['glickenhaus', 'scg 007', 'scg007', 'glickenhaus racing'],
+  vanwall_vandervell_680: ['vanwall', 'vandervell', 'vandervell 680', 'bykolles'],
+  aston_martin_valkyrie_lmh: ['valkyrie', 'amr lmh', 'aston martin valkyrie', 'valkyrie lmh', 'thor 007', 'thor 009'],
+  genesis_gmr001: ['genesis', 'gmr 001', 'gmr001', 'genesis magma'],
+  oreca_07_lmp2_elms: ['oreca 07 elms', 'oreca 07 gibson elms', 'oreca elms', 'lmp2 elms'],
+  oreca_07_lmp2: ['oreca 07', 'oreca07', 'oreca gibson', 'oreca', 'lmp2'],
+  ligier_js_p325: ['ligier', 'js p325', 'jsp325', 'ligier lmp3'],
+  duqueine_d09: ['duqueine', 'd09', 'duqueine lmp3'],
+  ginetta_g61_lt_p325: ['ginetta', 'g61', 'p325 evo', 'ginetta lmp3'],
+  adess_ad25: ['adess', 'ad25', 'adess lmp3'],
+  corvette_z06_gt3r: ['corvette z06', 'z06 lmgt3', 'z06 gt3', 'chevrolet corvette z06', 'tf sport 33', 'tf sport 81', 'tf sport 82'],
   ferrari_296_gt3: ['ferrari 296', '296 lmgt3', '296 gt3', 'vista af corse', 'af corse 54', 'af corse 55', 'af corse 21'],
-  aston_martin_gt3: ['aston martin vantage', 'vantage amr lmgt3', 'vantage gt3', 'heart of racing', 'dstation', 'd station'],
+  aston_martin_gt3: ['aston martin vantage amr lmgt3', 'vantage amr lmgt3', 'vantage gt3', 'heart of racing', 'dstation', 'd station'],
   bmw_m4_gt3: ['bmw m4', 'm4 lmgt3', 'm4 gt3', 'team wrt 31', 'team wrt 46'],
   ford_mustang_gt3: ['ford mustang', 'mustang lmgt3', 'mustang gt3', 'proton competition 77', 'proton competition 88'],
   mclaren_720s_gt3: ['mclaren 720s', '720s lmgt3', '720s gt3', 'united autosports 59', 'united autosports 95'],
   lexus_rcf_gt3: ['lexus rc f', 'lexus rcf', 'rc f lmgt3', 'rc f gt3', 'akkodis asp', 'akkodis'],
   porsche_911_gt3r: ['porsche 911 gt3 r', '911 gt3 r', '992 gt3', 'gt3 r 992', 'porsche gt3', 'manthey'],
-  oreca_07_lmp2: ['oreca 07', 'oreca07', 'oreca gibson', 'oreca', 'lmp2'],
+  lamborghini_huracan_gt3_evo2: ['huracan', 'huracan lmgt3', 'huracan gt3', 'lamborghini huracan'],
+  mercedes_amg_gt3_evo: ['mercedes amg', 'amg lmgt3', 'amg gt3', 'mercedes gt3', 'iron lynx 61', 'iron lynx 60'],
+  porsche_911_rsr_19: ['911 rsr', 'rsr 19', 'rsr19', 'porsche rsr', 'project 1', 'dempsey proton', 'iron dames 85'],
+  ferrari_488_gte_evo: ['488 gte', 'ferrari 488', '488 evo', 'kessel', 'richard mille'],
+  corvette_c8_r: ['corvette c8', 'c8 r', 'c8r', 'chevrolet corvette c8'],
+  aston_martin_vantage_gte: ['vantage amr gte', 'vantage gte', 'aston martin vantage gte', 'ort by tf', 'northwest amr'],
 };
 
 export function matchSimGame(rawSim?: string | null): SimGameId | null {
@@ -250,17 +277,33 @@ export function matchCarProfile(
     const exactName = CARS.find((c) => normalizeToken(c.name) === nameNorm);
     if (exactName) return { car: exactName, confidence: 'exact' };
 
+    let bestAliasCar: CarProfile | null = null;
+    let bestAliasLen = -1;
     for (const car of CARS) {
       const aliases = CAR_ALIASES[car.id] ?? [normalizeToken(car.name)];
-      if (aliases.some((alias) => nameNorm.includes(alias))) {
-        return { car, confidence: 'alias' };
+      for (const alias of aliases) {
+        if (nameNorm.includes(alias) && alias.length > bestAliasLen) {
+          bestAliasLen = alias.length;
+          bestAliasCar = car;
+        }
       }
     }
+    if (bestAliasCar) {
+      return { car: bestAliasCar, confidence: 'alias' };
+    }
 
-    // Class hints inside raw car string (e.g. "BMW M Hybrid V8" -> Hypercar, "Aston Martin Vantage AMR LMGT3" -> LMGT3)
-    if (nameNorm.includes('gt3') || nameNorm.includes('lmgt3') || nameNorm.includes('gte')) {
+    // Class hints inside raw car string
+    if (nameNorm.includes('gte')) {
+      const gte = CARS.find((c) => c.carClass === 'GTE');
+      if (gte) return { car: gte, confidence: 'class_rpm' };
+    }
+    if (nameNorm.includes('gt3') || nameNorm.includes('lmgt3')) {
       const gt3 = CARS.find((c) => c.carClass === 'LMGT3');
       if (gt3) return { car: gt3, confidence: 'class_rpm' };
+    }
+    if (nameNorm.includes('lmp3')) {
+      const lmp3 = CARS.find((c) => c.carClass === 'LMP3');
+      if (lmp3) return { car: lmp3, confidence: 'class_rpm' };
     }
     if (nameNorm.includes('lmp2') || nameNorm.includes('gibson')) {
       const lmp2 = CARS.find((c) => c.carClass === 'LMP2');

@@ -206,6 +206,7 @@ export class LiveCoachVoiceClient {
         const samples16k = downsampleFloat32(rawSamples, actualInputRate, 16000);
         const now = Date.now();
         const decision = this.speechGate.processFrame(samples16k, now);
+        const audioBase64 = float32ToInt16Base64(samples16k);
 
         if (decision.startedSpeech) {
           this.userSpeaking = true;
@@ -214,27 +215,25 @@ export class LiveCoachVoiceClient {
           this.clearOutputQueue();
           this.callbacks.onTurnPhaseChange?.('user_speaking');
           this.ws.send(JSON.stringify({ activityStart: true }));
-          if (this.preRollBase64) {
-            this.ws.send(JSON.stringify({ audio: this.preRollBase64, speaking: true }));
-            this.preRollBase64 = null;
-          }
         }
+
+        // Stream 16kHz PCM continuously so Gemini Live's native VAD never misses quiet starts
+        this.ws.send(
+          JSON.stringify({
+            audio: audioBase64,
+            speaking: decision.shouldTransmitAudio,
+          })
+        );
 
         if (decision.shouldTransmitAudio) {
           this.lastUserSpeechAtMs = now;
-          const audioBase64 = float32ToInt16Base64(samples16k);
-          this.ws.send(JSON.stringify({ audio: audioBase64, speaking: true }));
-          this.preRollBase64 = null;
-        } else {
-          this.preRollBase64 = float32ToInt16Base64(samples16k);
-          if (decision.endedSpeech) {
-            this.userSpeaking = false;
-            this.awaitingModelReply = true;
-            this.lastUserSpeechAtMs = now;
-            this.callbacks.onTurnPhaseChange?.('thinking');
-            this.ws.send(JSON.stringify({ activityEnd: true }));
-            this.scheduleTelemetryFlush(4500);
-          }
+        } else if (decision.endedSpeech) {
+          this.userSpeaking = false;
+          this.awaitingModelReply = true;
+          this.lastUserSpeechAtMs = now;
+          this.callbacks.onTurnPhaseChange?.('thinking');
+          this.ws.send(JSON.stringify({ activityEnd: true }));
+          this.scheduleTelemetryFlush(4500);
         }
       };
 
@@ -424,7 +423,15 @@ export class LiveCoachVoiceClient {
         }
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Microphone access denied.';
+      const errName = err instanceof Error ? err.name : '';
+      let msg = err instanceof Error ? err.message : 'Microphone access denied.';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        msg = 'Microphone blocked — allow microphone access in your browser bar and click Live Voice again.';
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        msg = 'No microphone detected — plug in your headset or select an input device in system settings.';
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        msg = 'Microphone is busy in another app — close it and try Live Voice again.';
+      }
       this.disconnect();
       this.callbacks.onStatusChange('error', msg);
     }

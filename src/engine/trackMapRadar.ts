@@ -4,6 +4,7 @@ import {
   interpolateTrackPoint,
 } from '../data/circuitsAndCars';
 import type {
+  CarClass,
   CarProfile,
   OpponentCar,
   TelemetryFrame,
@@ -49,8 +50,8 @@ export interface PitWallTrackedCar {
   carNumber: string;
   driverName: string;
   carName: string;
-  carClass: 'Hypercar' | 'LMP2' | 'LMGT3';
-  classShort: 'HY' | 'P2' | 'GT3';
+  carClass: CarClass;
+  classShort: 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE';
   position?: number;
   lapsCompleted?: number;
   lapDistPct: number;
@@ -216,8 +217,10 @@ export function computeFollowZoomViewBox(
   return `${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10} ${Math.round(w * 10) / 10} ${Math.round(h * 10) / 10}`;
 }
 
-export function getClassShortLabel(carClass: 'Hypercar' | 'LMP2' | 'LMGT3'): 'HY' | 'P2' | 'GT3' {
+export function getClassShortLabel(carClass: CarClass): 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE' {
   if (carClass === 'LMP2') return 'P2';
+  if (carClass === 'LMP3') return 'P3';
+  if (carClass === 'GTE') return 'GTE';
   if (carClass === 'LMGT3') return 'GT3';
   return 'HY';
 }

@@ -121,6 +121,46 @@ const WEC_OPPONENT_ROSTER: Array<{
     position: 16,
     inPits: true,
   },
+  {
+    id: 'opp-4',
+    carNumber: '4',
+    driverName: 'M. Lahaye',
+    carClass: 'LMP3',
+    carName: 'Ligier JS P320',
+    safetyRating: 'clean',
+    paceFactor: 0.92,
+    position: 11,
+  },
+  {
+    id: 'opp-15',
+    carNumber: '15',
+    driverName: 'A. García',
+    carClass: 'LMP3',
+    carName: 'Duqueine M30-D08',
+    safetyRating: 'clean',
+    paceFactor: 0.91,
+    position: 12,
+  },
+  {
+    id: 'opp-77',
+    carNumber: '77',
+    driverName: 'M. Campbell',
+    carClass: 'GTE',
+    carName: 'Porsche 911 RSR-19',
+    safetyRating: 'clean',
+    paceFactor: 0.91,
+    position: 13,
+  },
+  {
+    id: 'opp-33',
+    carNumber: '33',
+    driverName: 'N. Catsburg',
+    carClass: 'GTE',
+    carName: 'Chevrolet Corvette C8.R',
+    safetyRating: 'aggressive',
+    paceFactor: 0.9,
+    position: 17,
+  },
 ];
 
 function wrapPct(pct: number): number {
@@ -173,7 +213,9 @@ export function createInitialOpponents(
 ): OpponentCar[] {
   const trackMeters = track.lengthKm * 1000;
   // Place cars at realistic starting gaps (+28m ahead, -32m behind, +115m ahead, -95m behind)
-  const initialOffsetsMeters = [28, -32, 115, -95, 520, -480, 1280, -1120, 2150];
+  const initialOffsetsMeters = [
+    28, -32, 115, -95, 520, -480, 920, -860, 1280, -1120, 1650, -1580, 2150, -2050,
+  ];
 
   return WEC_OPPONENT_ROSTER.map((entry, idx) => {
     const isPitCar = Boolean(entry.inPits);
@@ -191,7 +233,11 @@ export function createInitialOpponents(
           ? Math.min(330, playerSpeedKmh * 1.08)
           : entry.carClass === 'LMP2'
             ? Math.max(135, playerSpeedKmh * 0.95)
-            : Math.max(120, playerSpeedKmh * 0.9);
+            : entry.carClass === 'LMP3'
+              ? Math.max(128, playerSpeedKmh * 0.92)
+              : entry.carClass === 'GTE'
+                ? Math.max(124, playerSpeedKmh * 0.91)
+                : Math.max(120, playerSpeedKmh * 0.9);
     const speedKmh = Math.round(baseClassSpeed * 10) / 10;
     const closingSpeedKmh =
       offsetM > 0

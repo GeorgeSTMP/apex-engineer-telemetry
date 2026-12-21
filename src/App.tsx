@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { AlertTriangle, ChevronDown, KeyRound, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, KeyRound, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import {
   AI_STATUS_EVENT,
   INITIAL_AI_STATUS,
@@ -17,6 +17,7 @@ import {
   buildReferenceLap,
   buildSampleUserLap,
   getActiveCorner,
+  getCarById,
   getUpcomingCorner,
 } from './data/circuitsAndCars';
 import {
@@ -53,6 +54,7 @@ import {
   type SimDriverOverrides,
   type SimScenarioFault,
 } from './engine/telemetrySimulator';
+import { getClassFuelConfig } from './engine/lmuKnowledge';
 import type { SessionGridMode } from './engine/lmuSinglePlayer';
 import {
   buildSessionTransitionMessage,
@@ -104,15 +106,19 @@ import {
   type LiveVoiceTurnPhase,
 } from './utils/liveVoiceClient';
 import { TopBar } from './components/TopBar';
+import { SidebarNav } from './components/SidebarNav';
 import { PitWallView } from './components/PitWallView';
 import { CockpitHudView, type LivePedalTraceSample } from './components/CockpitHudView';
 import { TelemetryLabView } from './components/TelemetryLabView';
 import { SetupGarageView } from './components/SetupGarageView';
 import { RaceReportsView } from './components/RaceReportsView';
+import { DriverProgressView } from './components/DriverProgressView';
 import {
   EngineerSettingsModal,
   type EngineerSettingsModalSection,
 } from './components/EngineerSettingsModal';
+import { QuickStartModal } from './components/QuickStartModal';
+import { evaluateReadinessChecklist, resolveRigShortcutAction } from './engine/releaseUx';
 import { sampleReferencePedalAtPct } from './engine/telemetryWorkbook';
 
 const STORAGE_KEYS = {
@@ -359,6 +365,8 @@ export default function App() {
   const [autonomyLog, setAutonomyLog] = useState<AutonomyActionLog[]>([]);
   const [isAskingEngineer, setIsAskingEngineer] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isQuickStartOpen, setIsQuickStartOpen] = useState<boolean>(false);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
 
   const [frame, setFrame] = useState<TelemetryFrame>(() => ({
     ...sampleLap.frames[0],
@@ -375,7 +383,7 @@ export default function App() {
     latG: 0,
     longG: 0,
     deltaSec: 0,
-    fuelLiters: 54.0,
+    fuelLiters: getClassFuelConfig(car.carClass).startFuelLiters,
     ...(car.carClass === 'Hypercar' ? { virtualEnergyPct: 92 } : {}),
     tireTempC: { fl: 82, fr: 82, rl: 80, rr: 80 },
     tireWearPct: { fl: 100, fr: 100, rl: 100, rr: 100 },
@@ -395,7 +403,7 @@ export default function App() {
       cornerName: 'Pit Exit · Standby',
       severity: 'info',
       category: 'engineer',
-      message: `Pit radio standing by for ${car.name} at ${track.name}. Waiting for live simulator telemetry (UDP :5606) or wheel/pedals — click Practice Demo anytime to run a test lap.`,
+      message: `Standing by for ${car.name} at ${track.name}. Connect your sim or click Practice Demo anytime to start live coaching.`,
       spoken: false,
       source: 'realtime-engine',
     },
@@ -439,8 +447,11 @@ export default function App() {
   const lastAutoAppliedAtRef = useRef<number>(0);
   const [recentPedalTrace, setRecentPedalTrace] = useState<LivePedalTraceSample[]>([]);
   const recentPedalTraceRef = useRef<LivePedalTraceSample[]>([]);
+  const [liveTelemetryFrames, setLiveTelemetryFrames] = useState<TelemetryFrame[]>([]);
+  const liveTelemetryFramesRef = useRef<TelemetryFrame[]>([]);
   const [recordedLap, setRecordedLap] = useState<LapRecord | null>(null);
   const [sessionLaps, setSessionLaps] = useState<LapRecord[]>([]);
+  const [telemetryFocusCornerId, setTelemetryFocusCornerId] = useState<string | null>(null);
   const sessionLapsRef = useRef<LapRecord[]>([]);
   sessionLapsRef.current = sessionLaps;
   const sessionMistakesRef = useRef({
@@ -519,6 +530,10 @@ export default function App() {
       recentPedalTraceRef.current = nextTrace;
       setRecentPedalTrace(nextTrace);
 
+      const nextLiveBuffer = [...liveTelemetryFramesRef.current.slice(-119), nextFrame];
+      liveTelemetryFramesRef.current = nextLiveBuffer;
+      setLiveTelemetryFrames(nextLiveBuffer);
+
       // Record live/demo telemetry frames and snapshot lap when crossing Start/Finish
       const crossedFinish =
         prevFrame !== null &&
@@ -575,12 +590,21 @@ export default function App() {
             lap: finishedLap,
             referenceSamples: referenceSamplesRef.current,
           });
-          return recordDriverObservation(cornerUpdated, null, {
-            deltaSec: lastDeltaSec,
-            trailScore: finishedLap.avgTrailBrakeScore,
-            fuelBurnedLiters,
-            maxTireWearLostPct,
-          });
+          return recordDriverObservation(
+            cornerUpdated,
+            null,
+            {
+              deltaSec: lastDeltaSec,
+              trailScore: finishedLap.avgTrailBrakeScore,
+              fuelBurnedLiters,
+              maxTireWearLostPct,
+            },
+            {
+              trackId: trackRef.current.id,
+              carClass: getCarById(selectedCarIdRef.current).carClass,
+              lapNumber: finishedLap.lapNumber,
+            }
+          );
         });
         recordedLapFramesRef.current = [nextFrame];
       } else if (nextFrame.speedKmh > 12) {
@@ -642,7 +666,7 @@ export default function App() {
         latG: 0,
         longG: 0,
         deltaSec: 0,
-        fuelLiters: 54.0,
+        fuelLiters: getClassFuelConfig(car.carClass).startFuelLiters,
         ...(car.carClass === 'Hypercar' ? { virtualEnergyPct: 92 } : {}),
         tireTempC: { fl: 82, fr: 82, rl: 80, rr: 80 },
         tireWearPct: { fl: 100, fr: 100, rl: 100, rr: 100 },
@@ -657,6 +681,8 @@ export default function App() {
       recordedLapFramesRef.current = [];
       recentPedalTraceRef.current = [];
       setRecentPedalTrace([]);
+      liveTelemetryFramesRef.current = [];
+      setLiveTelemetryFrames([]);
       setRecordedLap(null);
       setSessionLaps([]);
       sessionMistakesRef.current = { lateBrakes: 0, lockups: 0, exitSnaps: 0, offTracks: 0 };
@@ -819,7 +845,7 @@ export default function App() {
             cornerName: 'Gemini API',
             severity: 'warning',
             category: 'strategy',
-            message: 'Gemini API key was rejected. Please verify the key in 00_ADD_API_KEY_HERE.txt.',
+            message: 'Gemini AI voice could not connect (key rejected). Basic coaching and browser speech remain active.',
             spoken: false,
             source: 'realtime-engine',
           },
@@ -1088,7 +1114,13 @@ export default function App() {
         if (callout.category === 'traction') sessionMistakesRef.current.exitSnaps += 1;
         if (callout.category === 'track_limits') sessionMistakesRef.current.offTracks += 1;
         pushCallout(callout, false);
-        setDriverProfile((prevProf) => recordDriverObservation(prevProf, callout));
+        setDriverProfile((prevProf) =>
+          recordDriverObservation(prevProf, callout, undefined, {
+            trackId: track.id,
+            carClass: car.carClass,
+            lapNumber: nextFrame.lapNumber,
+          })
+        );
       } else if (
         prevFrameRef.current &&
         nextFrame.lapNumber > prevFrameRef.current.lapNumber &&
@@ -1096,11 +1128,20 @@ export default function App() {
       ) {
         const fallbackFuel = Math.max(0, prevFrameRef.current.fuelLiters - nextFrame.fuelLiters);
         setDriverProfile((prevProf) =>
-          recordDriverObservation(prevProf, null, {
-            deltaSec: prevFrameRef.current?.deltaSec ?? 0.5,
-            trailScore: 78,
-            fuelBurnedLiters: fallbackFuel > 0.3 ? fallbackFuel : undefined,
-          })
+          recordDriverObservation(
+            prevProf,
+            null,
+            {
+              deltaSec: prevFrameRef.current?.deltaSec ?? 0.5,
+              trailScore: 78,
+              fuelBurnedLiters: fallbackFuel > 0.3 ? fallbackFuel : undefined,
+            },
+            {
+              trackId: track.id,
+              carClass: car.carClass,
+              lapNumber: nextFrame.lapNumber - 1,
+            }
+          )
         );
       }
 
@@ -1279,7 +1320,13 @@ export default function App() {
             if (callout.category === 'traction') sessionMistakesRef.current.exitSnaps += 1;
             if (callout.category === 'track_limits') sessionMistakesRef.current.offTracks += 1;
             pushCallout(callout, false);
-            setDriverProfile((prevProf) => recordDriverObservation(prevProf, callout));
+            setDriverProfile((prevProf) =>
+              recordDriverObservation(prevProf, callout, undefined, {
+                trackId: track.id,
+                carClass: car.carClass,
+                lapNumber: nextFrame.lapNumber,
+              })
+            );
           }
           pushPedalAndLapSample(nextFrame, prevFrameRef.current);
           prevFrameRef.current = nextFrame;
@@ -1513,6 +1560,7 @@ export default function App() {
   const syncPitMenuToLmu = useCallback(
     async (plan: Pick<typeof pitStrategy, 'tireAction' | 'tireCompound' | 'repairsRecommended' | 'fuelToAddLiters' | 'pitTireCallHeadline'>) => {
       try {
+        const currentCarClass = getCarById(selectedCarIdRef.current).carClass;
         const resp = await fetch('/api/lmu/pit-menu/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1521,6 +1569,8 @@ export default function App() {
             tireCompound: plan.tireCompound,
             repairsRecommended: plan.repairsRecommended,
             fuelToAddLiters: Math.round(plan.fuelToAddLiters),
+            carClass: currentCarClass,
+            ...(currentCarClass === 'Hypercar' ? { virtualEnergyTargetPct: 100 } : {}),
             pitTireCallHeadline: plan.pitTireCallHeadline,
           }),
         });
@@ -1773,6 +1823,7 @@ export default function App() {
       stopAllRadioSpeech();
     } else {
       unlockAudioPlayback();
+      setAudioUnlocked(true);
       setIsLiveRunning(true);
     }
   };
@@ -1822,10 +1873,12 @@ export default function App() {
         ...prev,
         inFormationLap: false,
         inPitOrGarage: false,
-        fuelLiters: Math.max(prev.fuelLiters, 42),
+        fuelLiters: Math.max(prev.fuelLiters, getClassFuelConfig(car.carClass).startFuelLiters),
         tireTempC: { fl: 85, fr: 84, rl: 82, rr: 81 },
         tireWearPct: { fl: 96, fr: 96, rl: 97, rr: 97 },
         brakeTempC: { fl: 460, fr: 455, rl: 380, rr: 375 },
+        trackWetnessPct: 0,
+        rainIntensityPct: 0,
       }));
       return;
     }
@@ -1936,6 +1989,25 @@ export default function App() {
         inFormationLap: false,
         inPitOrGarage: true,
         speedKmh: 78,
+      }));
+    } else if (fault === 'rain_onset') {
+      setFrame((prev) => ({
+        ...prev,
+        inFormationLap: false,
+        inPitOrGarage: false,
+        rainIntensityPct: 58,
+        trackWetnessPct: Math.max(prev.trackWetnessPct ?? 0, 52),
+        trackTempC: Math.max(16, (prev.trackTempC ?? 29) - 7),
+        ambientTempC: Math.max(14, (prev.ambientTempC ?? 23) - 4),
+      }));
+    } else if (fault === 'drying_track') {
+      setFrame((prev) => ({
+        ...prev,
+        inFormationLap: false,
+        inPitOrGarage: false,
+        rainIntensityPct: 0,
+        trackWetnessPct: 12,
+        trackTempC: Math.min(34, (prev.trackTempC ?? 22) + 5),
       }));
     }
   };
@@ -2331,6 +2403,8 @@ export default function App() {
   };
 
   const handleTestEngineerCallout = () => {
+    unlockAudioPlayback();
+    setAudioUnlocked(true);
     const cornerLabel = formatCornerLabel(upcomingCorner, 'en');
     pushCallout(
       {
@@ -2367,6 +2441,8 @@ export default function App() {
       return;
     }
 
+    unlockAudioPlayback();
+    setAudioUnlocked(true);
     stopAllRadioSpeech();
     setLiveVoiceError(null);
     setLiveVoicePhase('idle');
@@ -2900,129 +2976,160 @@ export default function App() {
     }
   }, []);
 
+  const readiness = useMemo(
+    () =>
+      evaluateReadinessChecklist({
+        wsConnected,
+        simStatus,
+        externalStreamActive,
+        isLiveRunning,
+        voiceEnabled: settings.voiceEnabled,
+        audioUnlocked,
+      }),
+    [wsConnected, simStatus, externalStreamActive, isLiveRunning, settings.voiceEnabled, audioUnlocked]
+  );
+
+  // Hands-free sim rig keyboard shortcuts (ignores form fields & open modals)
+  const rigShortcutRef = useRef<(action: NonNullable<ReturnType<typeof resolveRigShortcutAction>>) => void>(() => {});
+  rigShortcutRef.current = (action) => {
+    switch (action) {
+      case 'view_pitwall':
+        setActiveView('pitwall');
+        window.scrollTo({ top: 0 });
+        break;
+      case 'view_cockpit':
+        setActiveView('cockpit');
+        window.scrollTo({ top: 0 });
+        break;
+      case 'view_telemetry':
+        setActiveView('telemetry');
+        window.scrollTo({ top: 0 });
+        break;
+      case 'view_progress':
+        setActiveView('progress');
+        window.scrollTo({ top: 0 });
+        break;
+      case 'view_setup':
+        setActiveView('bridge');
+        window.scrollTo({ top: 0 });
+        break;
+      case 'toggle_live_voice':
+        void handleToggleLiveVoice();
+        break;
+      case 'toggle_mute':
+        handleUpdateSettings({ voiceEnabled: !settings.voiceEnabled });
+        break;
+      case 'ask_pit_status':
+        void handleAskEngineer('Quick pit strategy, fuel & tire check?');
+        break;
+      case 'open_quick_guide':
+        setIsQuickStartOpen(true);
+        break;
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const action = resolveRigShortcutAction({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        targetTagName: target?.tagName ?? null,
+        targetIsContentEditable: Boolean(target?.isContentEditable),
+        hasOpenModal: isSettingsOpen || isQuickStartOpen || sessionPopoverOpen,
+      });
+      if (!action) return;
+      e.preventDefault();
+      rigShortcutRef.current(action);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSettingsOpen, isQuickStartOpen, sessionPopoverOpen]);
+
   const aiDisplay = useMemo(
     () => formatAiStatusDisplay(aiStatusState, 'en', aiClockMs),
     [aiStatusState, aiClockMs]
   );
 
   return (
-    <div className="min-h-screen bg-canvas text-text">
-      <TopBar
+    <div className="min-h-screen bg-canvas text-text lg:flex">
+      <SidebarNav
         activeView={activeView}
         onSelectView={(view) => {
           setActiveView(view);
           window.scrollTo({ top: 0 });
         }}
+        simDisplayName={simDisplayName}
+        track={track}
+        car={car}
         isLiveRunning={isLiveRunning}
         externalStreamActive={externalStreamActive}
         simStatus={simStatus}
-        liveVoiceStatus={liveVoiceStatus}
-        liveVoicePhase={liveVoicePhase}
-        onToggleLiveVoice={handleToggleLiveVoice}
-        onToggleLive={handleToggleLive}
-        onOpenSettings={() => {
-          setSettingsInitialSection('profiles');
-          setIsSettingsOpen(true);
-        }}
+        sessionPhaseLabel={sessionPhaseLabel}
+        aiPillLabel={aiDisplay.pillLabel}
+        aiTone={aiDisplay.tone}
+        aiStatusLoaded={aiStatusLoaded}
+        readiness={readiness}
+        sessionPopoverOpen={sessionPopoverOpen}
+        onToggleSessionPopover={() => setSessionPopoverOpen((v) => !v)}
         onOpenSimBridge={() => {
           setSettingsInitialSection('sim_bridge');
           setIsSettingsOpen(true);
         }}
+        onOpenSettings={() => {
+          setSettingsInitialSection('profiles');
+          setIsSettingsOpen(true);
+        }}
+        onOpenQuickStart={() => setIsQuickStartOpen(true)}
+        onTestAudio={handleTestEngineerCallout}
       />
 
-      {/* Single-Line Context Strip & On-Demand Session Switcher Popover */}
-      <div className="relative border-b border-[#1B2230] bg-[#0B0F17]">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 sm:px-6 py-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-medium text-slate-200">{simDisplayName}</span>
-            <span className="text-slate-600" aria-hidden="true">·</span>
-            <span className="text-slate-300">{track.name}</span>
-            <span className="text-slate-600" aria-hidden="true">·</span>
-            <span className="text-cyan-300 font-medium">{car.name}</span>
-            <span className="text-slate-600 hidden sm:inline" aria-hidden="true">·</span>
-            <span className="hidden sm:inline font-mono text-[11px] text-slate-500">
-              Auto-Detect {autoDetectEnabled ? 'ON' : 'OFF'}
-            </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          activeView={activeView}
+          onSelectView={(view) => {
+            setActiveView(view);
+            window.scrollTo({ top: 0 });
+          }}
+          simDisplayName={simDisplayName}
+          trackName={track.name}
+          carName={car.name}
+          sessionPopoverOpen={sessionPopoverOpen}
+          onToggleSessionPopover={() => setSessionPopoverOpen((v) => !v)}
+          isLiveRunning={isLiveRunning}
+          externalStreamActive={externalStreamActive}
+          simStatus={simStatus}
+          liveVoiceStatus={liveVoiceStatus}
+          liveVoicePhase={liveVoicePhase}
+          onToggleLiveVoice={handleToggleLiveVoice}
+          onToggleLive={handleToggleLive}
+          onOpenSettings={() => {
+            setSettingsInitialSection('profiles');
+            setIsSettingsOpen(true);
+          }}
+          onOpenSimBridge={() => {
+            setSettingsInitialSection('sim_bridge');
+            setIsSettingsOpen(true);
+          }}
+        />
 
-            <button
-              type="button"
-              onClick={() => setSessionPopoverOpen((v) => !v)}
-              aria-expanded={sessionPopoverOpen}
-              data-testid="session-switcher-btn"
-              className={`ml-1 inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                sessionPopoverOpen
-                  ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                  : 'border-[#273145] bg-[#0F1420] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200'
-              }`}
-            >
-              <SlidersHorizontal className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-              <span>Change Session</span>
-              <ChevronDown className="h-3 w-3" aria-hidden="true" />
-            </button>
-          </div>
+        {detectedSession && (detectedSession.rawCarName || detectedSession.rawTrackName) && (
+          <span className="sr-only" data-testid="detected-session-label">
+            {detectedSession.car?.name ?? detectedSession.rawCarName ?? 'Car'} ·{' '}
+            {detectedSession.track?.name ?? detectedSession.rawTrackName ?? 'Track'}
+          </span>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
-            {detectedSession && (detectedSession.rawCarName || detectedSession.rawTrackName) && (
-              <span className="sr-only" data-testid="detected-session-label">
-                {detectedSession.car?.name ?? detectedSession.rawCarName ?? 'Car'} ·{' '}
-                {detectedSession.track?.name ?? detectedSession.rawTrackName ?? 'Track'}
-              </span>
-            )}
-            <span
-              data-testid="sim-connection-readout"
-              className={
-                externalStreamActive && simStatus.connectionState !== 'in_pit'
-                  ? 'text-emerald-300'
-                  : simStatus.gameRunning || externalStreamActive
-                    ? 'text-amber-300'
-                    : isLiveRunning
-                      ? 'text-cyan-300'
-                      : 'text-slate-400'
-              }
-            >
-              {externalStreamActive && simStatus.connectionState !== 'in_pit'
-                ? sessionPhaseLabel
-                  ? `On track · ${sessionPhaseLabel}`
-                  : 'On track'
-                : simStatus.gameRunning || externalStreamActive
-                  ? simStatus.connectionState === 'in_pit'
-                    ? `${simStatus.gameName ?? 'Simulator'} · Garage`
-                    : `${simStatus.gameName ?? 'Simulator'} · Menus`
-                  : isLiveRunning
-                    ? 'Demo Stint Active'
-                    : 'Standby · Waiting for Sim'}
-            </span>
-            {aiStatusLoaded && (
-              <>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span
-                  data-testid="ai-key-status-pill"
-                  title={`${aiDisplay.sourceLabel}`}
-                  className={`font-medium whitespace-nowrap ${
-                    aiDisplay.tone === 'emerald'
-                      ? 'text-emerald-400'
-                      : aiDisplay.tone === 'amber'
-                        ? 'text-amber-300'
-                        : aiDisplay.tone === 'rose'
-                          ? 'text-rose-400'
-                          : 'text-slate-400'
-                  }`}
-                >
-                  {aiDisplay.pillLabel}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Interactive Session Switcher Popover */}
+        {/* Interactive Session Switcher Drawer */}
         {sessionPopoverOpen && (
           <div
             data-testid="session-switcher-popover"
-            className="border-t border-[#1B2230] bg-[#0F1420] shadow-xl"
+            className="border-b border-white/[0.06] bg-[#0C1018]"
           >
-            <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 sm:px-6 py-3">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 lg:flex-nowrap lg:px-8 py-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 lg:flex-nowrap">
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-400 whitespace-nowrap">
                   <span>Sim</span>
                   <select
@@ -3030,7 +3137,7 @@ export default function App() {
                     aria-label="Sim"
                     value={selectedSim}
                     onChange={(e) => setSelectedSim(e.target.value as SimGameId)}
-                    className="h-8 rounded-md border border-[#273145] bg-[#090B10] px-2.5 text-xs font-medium text-slate-100 focus:border-cyan-500 focus:outline-none"
+                    className="h-8 max-w-[165px] truncate rounded-lg border border-white/[0.08] bg-[#090C12] px-2 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
                   >
                     {SIM_GAMES.map((sim) => (
                       <option key={sim.id} value={sim.id} className="bg-[#0F1420] text-slate-100">
@@ -3047,7 +3154,7 @@ export default function App() {
                     aria-label="Circuit"
                     value={selectedTrackId}
                     onChange={(e) => setSelectedTrackId(e.target.value)}
-                    className="h-8 max-w-[230px] truncate rounded-md border border-[#273145] bg-[#090B10] px-2.5 text-xs font-medium text-slate-100 focus:border-cyan-500 focus:outline-none"
+                    className="h-8 max-w-[185px] truncate rounded-lg border border-white/[0.08] bg-[#090C12] px-2 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
                   >
                     {TRACKS.map((t) => (
                       <option key={t.id} value={t.id} className="bg-[#0F1420] text-slate-100">
@@ -3064,13 +3171,21 @@ export default function App() {
                     aria-label="Car"
                     value={selectedCarId}
                     onChange={(e) => setSelectedCarId(e.target.value)}
-                    className="h-8 max-w-[230px] truncate rounded-md border border-[#273145] bg-[#090B10] px-2.5 text-xs font-medium text-slate-100 focus:border-cyan-500 focus:outline-none"
+                    className="h-8 max-w-[185px] truncate rounded-lg border border-white/[0.08] bg-[#090C12] px-2 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
                   >
-                    {CARS.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-[#0F1420] text-slate-100">
-                        {c.name} ({c.carClass})
-                      </option>
-                    ))}
+                    {(['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE'] as const).map((cls) => {
+                      const classCars = CARS.filter((c) => c.carClass === cls);
+                      if (classCars.length === 0) return null;
+                      return (
+                        <optgroup key={cls} label={cls} className="bg-[#0F1420] text-slate-300">
+                          {classCars.map((c) => (
+                            <option key={c.id} value={c.id} className="bg-[#0F1420] text-slate-100">
+                              {c.name} ({c.carClass})
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
                   </select>
                 </label>
 
@@ -3082,7 +3197,7 @@ export default function App() {
                     data-testid="session-phase-select"
                     value={sessionPhaseOverride}
                     onChange={(e) => setSessionPhaseOverride(e.target.value as SessionPhaseOverride)}
-                    className="h-8 rounded-md border border-[#273145] bg-[#090B10] px-2.5 text-xs font-medium text-slate-100 focus:border-cyan-500 focus:outline-none"
+                    className="h-8 rounded-lg border border-white/[0.08] bg-[#090C12] px-2 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
                   >
                     <option value="auto" className="bg-[#0F1420] text-slate-100">
                       Auto ({formatSessionTypeLabel(detectedSessionType) ?? 'Sim'})
@@ -3097,10 +3212,10 @@ export default function App() {
                   type="button"
                   onClick={() => setAutoDetectEnabled((v) => !v)}
                   data-testid="auto-detect-toggle"
-                  className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-8 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     autoDetectEnabled
-                      ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                      : 'border-[#273145] bg-[#090B10] text-slate-400 hover:text-slate-200'
+                      ? 'bg-cyan-500/15 text-cyan-300'
+                      : 'bg-white/[0.04] text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   Auto-Detect: {autoDetectEnabled ? 'ON' : 'OFF'}
@@ -3110,14 +3225,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSessionPopoverOpen(false)}
-                className="rounded border border-[#273145] bg-[#090B10] px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer"
+                className="h-8 shrink-0 rounded-lg bg-white/[0.06] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.1] hover:text-white cursor-pointer whitespace-nowrap"
               >
                 Done
               </button>
             </div>
           </div>
         )}
-      </div>
 
       {/* Live API Key / Rate-Limit Notification Banner */}
       {aiStatusLoaded &&
@@ -3184,8 +3298,8 @@ export default function App() {
           </div>
         )}
 
-      {/* Main Content Stage (4 Pro Workbooks) */}
-      <main className="mx-auto max-w-[1600px] px-3 sm:px-6 py-4 sm:py-5">
+      {/* Main Content Stage (Pro Workbooks) */}
+      <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 sm:px-6 lg:px-8 py-5">
         {activeView === 'pitwall' && (
           <PitWallView
             track={track}
@@ -3241,6 +3355,9 @@ export default function App() {
             onDismissCrashAlert={handleDismissCrashAlert}
             pitMfdSyncStatus={pitMfdSyncStatus}
             onSyncPitMenuToLmu={() => void syncPitMenuToLmu(pitStrategy)}
+            readiness={readiness}
+            onOpenQuickStart={() => setIsQuickStartOpen(true)}
+            onTestAudio={handleTestEngineerCallout}
           />
         )}
 
@@ -3270,9 +3387,9 @@ export default function App() {
 
         {activeView === 'telemetry' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2230] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06]">
               <div
-                className="inline-flex rounded-md border border-[#273145] bg-[#0B0F17] p-0.5 text-xs"
+                className="flex items-center gap-6 text-xs"
                 role="tablist"
                 aria-label="Telemetry workbook views"
               >
@@ -3282,10 +3399,10 @@ export default function App() {
                   aria-selected={telemetryTab === 'trace'}
                   onClick={() => setTelemetryTab('trace')}
                   data-testid="telemetry-subtab-trace"
-                  className={`rounded px-3 py-1.5 font-medium cursor-pointer whitespace-nowrap ${
+                  className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     telemetryTab === 'trace'
-                      ? 'bg-[#1D273B] text-cyan-200 border border-cyan-500/35'
-                      : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                      ? 'border-cyan-400 text-slate-100'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   Trace &amp; Corner Zoom
@@ -3296,16 +3413,16 @@ export default function App() {
                   aria-selected={telemetryTab === 'reports'}
                   onClick={() => setTelemetryTab('reports')}
                   data-testid="telemetry-subtab-reports"
-                  className={`rounded px-3 py-1.5 font-medium cursor-pointer whitespace-nowrap ${
+                  className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     telemetryTab === 'reports'
-                      ? 'bg-[#1D273B] text-cyan-200 border border-cyan-500/35'
-                      : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                      ? 'border-cyan-400 text-slate-100'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   Post-Race Reports ({raceReports.length})
                 </button>
               </div>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="pb-2 font-mono text-[11px] text-slate-500">
                 {track.name} · {car.name}
               </span>
             </div>
@@ -3318,6 +3435,12 @@ export default function App() {
                 setup={setup}
                 lap={sampleLap}
                 recordedLap={recordedLap}
+                sessionLaps={sessionLaps}
+                liveFrame={frame}
+                liveFrames={liveTelemetryFrames}
+                isLiveActive={isLiveRunning || externalStreamActive}
+                onToggleLive={handleToggleLive}
+                initialCornerId={telemetryFocusCornerId}
                 referenceSamples={referenceSamples}
                 language="en"
                 onSpeakText={(txt) => speakCoachCallout(txt, 'coaching', settings, true)}
@@ -3339,6 +3462,25 @@ export default function App() {
               />
             )}
           </div>
+        )}
+
+        {activeView === 'progress' && (
+          <DriverProgressView
+            driverProfile={driverProfile}
+            track={track}
+            onResetProfile={() =>
+              setDriverProfile(createDefaultDriverProfile(driverProfile.isNewToGame))
+            }
+            onImportProfile={(imported) => setDriverProfile(imported)}
+            onInspectTelemetryCorner={(targetTrackId, targetCornerId) => {
+              if (targetTrackId && TRACKS.some((t) => t.id === targetTrackId)) {
+                setSelectedTrackId(targetTrackId);
+              }
+              setTelemetryFocusCornerId(targetCornerId);
+              setTelemetryTab('trace');
+              setActiveView('telemetry');
+            }}
+          />
         )}
 
         {activeView === 'bridge' && (
@@ -3365,6 +3507,7 @@ export default function App() {
           />
         )}
       </main>
+      </div>
 
       <EngineerSettingsModal
         isOpen={isSettingsOpen}
@@ -3399,6 +3542,27 @@ export default function App() {
           onTriggerFault: handleTriggerFault,
           onManualPedalOverride: handleManualPedalOverride,
           onChangeSessionPhaseOverride: setSessionPhaseOverride,
+        }}
+      />
+
+      <QuickStartModal
+        isOpen={isQuickStartOpen}
+        onClose={() => setIsQuickStartOpen(false)}
+        selectedSim={selectedSim}
+        onSelectSim={setSelectedSim}
+        driverProfile={driverProfile}
+        onToggleNewToGame={handleToggleNewToGame}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        simStatus={simStatus}
+        externalStreamActive={externalStreamActive}
+        isLiveRunning={isLiveRunning}
+        readiness={readiness}
+        onToggleLive={handleToggleLive}
+        onTestAudio={handleTestEngineerCallout}
+        onOpenSimBridge={() => {
+          setSettingsInitialSection('sim_bridge');
+          setIsSettingsOpen(true);
         }}
       />
     </div>

@@ -907,6 +907,91 @@ test('driver learning adapts fuel/wear strategy dynamically and emits proactive 
   assert.match(boxEval.callout?.message ?? '', /Box this lap/i);
 });
 
+test('recordDriverObservation logs historyLog entries and per-class classStats across classes', () => {
+  let profile = createDefaultDriverProfile(false);
+  const lockup: CoachCallout = {
+    id: 'c-cls',
+    timestampMs: 5000,
+    lapNumber: 3,
+    cornerName: 'Eau Rouge',
+    severity: 'urgent',
+    category: 'lockup',
+    message: 'Lockup',
+    spoken: true,
+    source: 'realtime-engine',
+  };
+
+  profile = recordDriverObservation(
+    profile,
+    lockup,
+    { deltaSec: 0.45, trailScore: 76, fuelBurnedLiters: 4.1, maxTireWearLostPct: 3.2 },
+    { trackId: 'spa', carClass: 'LMGT3', lapNumber: 3 }
+  );
+  profile = recordDriverObservation(
+    profile,
+    lockup,
+    { deltaSec: -0.25, trailScore: 91, fuelBurnedLiters: 5.5, maxTireWearLostPct: 2.8 },
+    { trackId: 'lemans', carClass: 'Hypercar', lapNumber: 5 }
+  );
+
+  assert.equal(profile.historyLog?.length, 2);
+  assert.equal(profile.classStats?.LMGT3?.lapsAnalyzed, 1);
+  assert.equal(profile.classStats?.LMGT3?.avgTrailBrakeScore, 76);
+  assert.equal(profile.classStats?.Hypercar?.lapsAnalyzed, 1);
+  assert.equal(profile.classStats?.Hypercar?.avgTrailBrakeScore, 91);
+});
+
+test('computePitStrategy detects wet_crossover and dry_crossover live weather shifts and uses class tank caps', () => {
+  const track = TRACKS.find((t) => t.id === 'spa') ?? TRACKS[1];
+  const gt3 = CARS.find((c) => c.carClass === 'LMGT3')!;
+  const pro = createDefaultDriverProfile(false);
+
+  // Sudden rain onset -> wet_crossover BOX NOW for 4x Wet + capped refuel inside 105L LMGT3 tank
+  const wetPlan = computePitStrategy(
+    makeDummyFrame({
+      lapNumber: 5,
+      fuelLiters: 18,
+      rainIntensityPct: 58,
+      trackWetnessPct: 52,
+      sessionType: 'race',
+    }),
+    track,
+    gt3,
+    pro,
+    gt3.defaultSetup,
+    25,
+    { autoSelectPitTires: true, trackCondition: 'optimal', sessionType: 'race' }
+  );
+  assert.equal(wetPlan.weatherCall, 'wet_crossover');
+  assert.equal(wetPlan.tireAction, 'change_all');
+  assert.equal(wetPlan.tireCompound, 'Wet');
+  assert.equal(wetPlan.recommendedPitLap, 5);
+  assert.equal(wetPlan.strategyOptions[0].name, 'Wet Crossover · 4x Wet');
+  assert.ok(wetPlan.fuelToAddLiters <= 105 - 18 + 1);
+
+  // Drying track after damp stint -> dry_crossover 4x Medium
+  const dryPlan = computePitStrategy(
+    makeDummyFrame({
+      lapNumber: 8,
+      fuelLiters: 30,
+      rainIntensityPct: 0,
+      trackWetnessPct: 12,
+      sessionType: 'race',
+    }),
+    track,
+    gt3,
+    pro,
+    gt3.defaultSetup,
+    25,
+    { autoSelectPitTires: true, trackCondition: 'damp', sessionType: 'race' }
+  );
+  assert.equal(dryPlan.weatherCall, 'dry_crossover');
+  assert.equal(dryPlan.tireAction, 'change_all');
+  assert.equal(dryPlan.tireCompound, 'Medium');
+  assert.equal(dryPlan.strategyOptions[0].name, 'Dry Crossover · 4x Medium');
+});
+
+
 
 
 
