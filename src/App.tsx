@@ -3480,6 +3480,11 @@ export default function App() {
               setTelemetryTab('trace');
               setActiveView('telemetry');
             }}
+            onStartDemo={handleToggleLive}
+            onOpenSimBridge={() => {
+              setSettingsInitialSection('sim_bridge');
+              setIsSettingsOpen(true);
+            }}
           />
         )}
 

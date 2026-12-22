@@ -122,6 +122,14 @@ export function SimBridgeView({
   onChangeSessionPhaseOverride,
 }: SimBridgeViewProps) {
   const [packetStatus, setPacketStatus] = useState<string | null>(null);
+  const [detectedFolder, setDetectedFolder] = useState<{
+    checked: boolean;
+    lmuDetected: boolean;
+    label: string;
+    setupCount: number;
+  }>({ checked: false, lmuDetected: false, label: '', setupCount: 0 });
+  const [linkCheckStatus, setLinkCheckStatus] = useState<string | null>(null);
+  const [isCheckingLink, setIsCheckingLink] = useState(false);
   const [bindTarget, setBindTarget] = useState<BindTarget>(null);
   const [manualBrake, setManualBrake] = useState<number>(0);
   const [manualOverrideActive, setManualOverrideActive] = useState(false);
@@ -131,6 +139,49 @@ export function SimBridgeView({
   const isRemotePreview =
     typeof window !== 'undefined' &&
     !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+
+  const probeSimFolder = async () => {
+    try {
+      const resp = await fetch('/api/lmu/setups');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      setDetectedFolder({
+        checked: true,
+        lmuDetected: Boolean(data.lmuDetected),
+        label: String(data.activeRootLabel || 'Workspace setups/lmu'),
+        setupCount: Array.isArray(data.files) ? data.files.length : 0,
+      });
+    } catch {
+      // ignore offline probe error
+    }
+  };
+
+  useEffect(() => {
+    void probeSimFolder();
+  }, []);
+
+  const handleTestLink = async () => {
+    setIsCheckingLink(true);
+    setLinkCheckStatus(null);
+    try {
+      const [healthResp] = await Promise.all([fetch('/api/health'), probeSimFolder()]);
+      if (!healthResp.ok) {
+        setLinkCheckStatus('Bridge service did not respond — restart the desktop app and retry.');
+      } else {
+        const health = await healthResp.json();
+        const running = Boolean(health?.simStatus?.gameRunning);
+        setLinkCheckStatus(
+          running
+            ? `Bridge OK · ${health.simStatus.gameName ?? 'Simulator'} detected.`
+            : 'Bridge OK · Waiting for your sim to launch (UDP :5606 / LMU REST ready).'
+        );
+      }
+    } catch {
+      setLinkCheckStatus('Could not reach local bridge — check if Windows Firewall blocked port 3000/5606.');
+    } finally {
+      setIsCheckingLink(false);
+    }
+  };
 
   useEffect(() => {
     if (!bindTarget || !hardwareState.connected || hardwareState.sourceKind !== 'gamepad') {
@@ -482,7 +533,37 @@ export function SimBridgeView({
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Bridge Script (.mjs)</span>
               </a>
+              <button
+                type="button"
+                onClick={handleTestLink}
+                disabled={isCheckingLink}
+                data-testid="test-sim-link-btn"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.05] disabled:opacity-50 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <span>{isCheckingLink ? 'Scanning…' : 'Scan / Test Link'}</span>
+              </button>
             </div>
+
+            {detectedFolder.checked && (
+              <p className="text-[11px] text-slate-400" data-testid="detected-sim-folder">
+                Setup folder:{' '}
+                <span className="font-mono text-slate-200">{detectedFolder.label}</span>
+                {' · '}
+                {detectedFolder.lmuDetected
+                  ? `LMU folder found (${detectedFolder.setupCount} .svm)`
+                  : 'Default workspace fallback (custom Steam libraries supported)'}
+              </p>
+            )}
+
+            {linkCheckStatus && (
+              <p className="text-xs text-emerald-400" role="status" data-testid="sim-link-check-status">
+                {linkCheckStatus}
+              </p>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Windows tip: If Windows Defender or Firewall prompts when launching <span className="font-mono text-slate-400">ApexEngineer.exe</span>, allow Private Networks so local UDP (:5606) and LMU REST telemetry connect cleanly.
+            </p>
           </div>
 
           {/* Auto-Detection */}

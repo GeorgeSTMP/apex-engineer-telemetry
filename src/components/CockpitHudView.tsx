@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PhoneCall, PhoneOff, Send, Volume2, VolumeX, ArrowLeft } from 'lucide-react';
+import { PhoneCall, PhoneOff, Send, Volume2, VolumeX, ArrowLeft, Minimize2, Maximize2 } from 'lucide-react';
 import type {
   CarProfile,
   CoachCallout,
@@ -12,6 +12,7 @@ import type {
 } from '../types/telemetry';
 import { interpolateTrackPoint } from '../data/circuitsAndCars';
 import { formatCornerLabel, formatDelta } from '../engine/coachRules';
+import { buildGlanceableCue, getDeltaGlowState, getSpotterBarState } from '../engine/uxGuidance';
 import type { LiveVoiceStatus, LiveVoiceTurnPhase } from '../utils/liveVoiceClient';
 
 export interface LivePedalTraceSample {
@@ -65,6 +66,62 @@ export function CockpitHudView({
   onOpenPitWall,
 }: CockpitHudViewProps) {
   const [questionInput, setQuestionInput] = useState('');
+  const [hudScale, setHudScale] = useState<'90' | '100' | '115'>(() => {
+    try {
+      const saved = window.localStorage.getItem('apexEngineer.hudScale.v1');
+      if (saved === '90' || saved === '100' || saved === '115') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return '100';
+  });
+  const [hudOpacity, setHudOpacity] = useState<'65' | '85' | '100'>(() => {
+    try {
+      const saved = window.localStorage.getItem('apexEngineer.hudOpacity.v1');
+      if (saved === '65' || saved === '85' || saved === '100') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return '100';
+  });
+
+  const handleSetScale = (next: '90' | '100' | '115') => {
+    setHudScale(next);
+    try {
+      window.localStorage.setItem('apexEngineer.hudScale.v1', next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSetOpacity = (next: '65' | '85' | '100') => {
+    setHudOpacity(next);
+    try {
+      window.localStorage.setItem('apexEngineer.hudOpacity.v1', next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const [hudMinimal, setHudMinimal] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('apexEngineer.hudMinimal.v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleMinimal = () => {
+    setHudMinimal((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('apexEngineer.hudMinimal.v1', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const isInGarageNow = Boolean(
     (simStatus?.gameRunning || externalStreamActive) &&
@@ -115,6 +172,22 @@ export function CockpitHudView({
       ? 'Ready on Grid'
       : formatCornerLabel(activeCorner || upcomingCorner, 'en');
 
+  const glanceCue = buildGlanceableCue(frame, track, activeCorner, upcomingCorner, {
+    isLiveRunning,
+    externalStreamActive,
+    inGarage: isInGarageNow,
+  });
+  const deltaGlow = getDeltaGlowState(frame.deltaSec);
+  const spotter = getSpotterBarState(frame);
+  const scaleClass =
+    hudScale === '115'
+      ? 'origin-top scale-[1.04]'
+      : hudScale === '90'
+        ? 'origin-top scale-[0.95]'
+        : '';
+  const opacityClass =
+    hudOpacity === '65' ? 'opacity-70' : hudOpacity === '85' ? 'opacity-85' : 'opacity-100';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = questionInput.trim();
@@ -124,7 +197,10 @@ export function CockpitHudView({
   };
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5" data-testid="cockpit-hud-view">
+    <div
+      className={`mx-auto flex max-w-5xl flex-col gap-5 transition-opacity duration-150 ${scaleClass} ${opacityClass}`}
+      data-testid="cockpit-hud-view"
+    >
       {/* Flat Top Status Strip */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -141,54 +217,69 @@ export function CockpitHudView({
             <div className="truncate font-display text-base font-semibold text-slate-100">
               {focusHeading}
             </div>
-            <div className="truncate text-xs text-slate-400">
-              {activeCorner ? activeCorner.coachingCue : upcomingCorner.coachingCue}
+            <div
+              data-testid="hud-glanceable-cue"
+              className={`truncate font-mono text-xs font-semibold tracking-wide ${
+                glanceCue.tone === 'brake'
+                  ? 'text-rose-400'
+                  : glanceCue.tone === 'apex'
+                    ? 'text-amber-300'
+                    : glanceCue.tone === 'exit'
+                      ? 'text-emerald-400'
+                      : 'text-slate-400'
+              }`}
+            >
+              {glanceCue.text}
             </div>
           </div>
         </div>
 
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-5 gap-y-1.5 font-mono text-xs tabular-nums">
-          <div>
-            <span className="text-slate-500">Lap </span>
-            <span className="font-semibold text-slate-100" data-testid="live-lap-number">
-              {frame.lapNumber}
-            </span>
-          </div>
-          <div>
-            <span className="text-slate-500">Fuel </span>
-            <span className="font-semibold text-slate-100">
-              {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)}L)
-            </span>
-          </div>
-          {car.carClass === 'Hypercar' && typeof frame.virtualEnergyPct === 'number' && (
-            <div data-testid="live-ve-pct">
-              <span className="text-slate-500">VE </span>
-              <span
-                className={`font-semibold ${
-                  frame.virtualEnergyPct <= 15 ? 'text-rose-400' : 'text-cyan-300'
-                }`}
-              >
-                {Math.round(frame.virtualEnergyPct)}%
-              </span>
-            </div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-xs tabular-nums">
+          {!hudMinimal && (
+            <>
+              <div>
+                <span className="text-slate-500">Lap </span>
+                <span className="font-semibold text-slate-100" data-testid="live-lap-number">
+                  {frame.lapNumber}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500">Fuel </span>
+                <span className="font-semibold text-slate-100">
+                  {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)}L)
+                </span>
+              </div>
+              {car.carClass === 'Hypercar' && typeof frame.virtualEnergyPct === 'number' && (
+                <div data-testid="live-ve-pct">
+                  <span className="text-slate-500">VE </span>
+                  <span
+                    className={`font-semibold ${
+                      frame.virtualEnergyPct <= 15 ? 'text-rose-400' : 'text-cyan-300'
+                    }`}
+                  >
+                    {Math.round(frame.virtualEnergyPct)}%
+                  </span>
+                </div>
+              )}
+              <div>
+                <span className="text-slate-500">Box </span>
+                <span
+                  data-testid="cockpit-box-call"
+                  className={
+                    pitStrategy.crashAlertActive
+                      ? 'font-bold text-rose-400'
+                      : 'font-semibold text-cyan-300'
+                  }
+                >
+                  {pitStrategy.crashAlertActive ? 'BOX NOW' : `L${pitStrategy.recommendedPitLap}`}
+                </span>
+              </div>
+              <div data-testid="cockpit-pit-tire-call">
+                <span className="text-slate-500">MFD </span>
+                <span className="font-semibold text-cyan-300">{pitStrategy.pitTireCallHeadline}</span>
+              </div>
+            </>
           )}
-          <div>
-            <span className="text-slate-500">Box </span>
-            <span
-              data-testid="cockpit-box-call"
-              className={
-                pitStrategy.crashAlertActive
-                  ? 'font-bold text-rose-400'
-                  : 'font-semibold text-cyan-300'
-              }
-            >
-              {pitStrategy.crashAlertActive ? 'BOX NOW' : `L${pitStrategy.recommendedPitLap}`}
-            </span>
-          </div>
-          <div data-testid="cockpit-pit-tire-call">
-            <span className="text-slate-500">MFD </span>
-            <span className="font-semibold text-cyan-300">{pitStrategy.pitTireCallHeadline}</span>
-          </div>
           <span
             className={`font-semibold ${
               frame.flagState === 'yellow'
@@ -204,12 +295,100 @@ export function CockpitHudView({
                 ? 'BLUE'
                 : 'GREEN'}
           </span>
+          <button
+            type="button"
+            onClick={handleToggleMinimal}
+            aria-pressed={hudMinimal}
+            data-testid="hud-minimal-toggle"
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 font-sans text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+              hudMinimal
+                ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/[0.1] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
+            }`}
+          >
+            {hudMinimal ? <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+            <span>{hudMinimal ? 'Full HUD' : 'Overlay'}</span>
+          </button>
         </div>
       </div>
 
+      {/* Side Spotter Alert Strip (appears only when alongside or closing fast) */}
+      {spotter.headline && (
+        <div
+          role="alert"
+          data-testid="hud-spotter-banner"
+          className={`flex items-center justify-center rounded-lg border px-4 py-1.5 font-mono text-xs font-bold tracking-widest ${
+            spotter.threeWide
+              ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+              : spotter.left || spotter.right
+                ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                : 'border-cyan-400/50 bg-cyan-500/10 text-cyan-200'
+          }`}
+        >
+          {spotter.headline}
+        </div>
+      )}
+
       {/* Primary Driver Focal Plane */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="flex flex-col justify-between rounded-xl border border-white/[0.06] bg-[#101520] p-6 lg:col-span-8">
+      <div className="relative grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Racelab-style Left/Right Peripheral Spotter Bars */}
+        <div
+          aria-hidden="true"
+          data-testid="hud-spotter-left-bar"
+          className={`pointer-events-none hidden lg:block absolute -left-2.5 top-2 bottom-2 w-1.5 rounded-full transition-colors ${
+            spotter.threeWide
+              ? 'bg-rose-400 shadow-[0_0_12px_rgba(251,113,133,0.75)]'
+              : spotter.left
+                ? 'bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.7)]'
+                : 'bg-white/[0.04]'
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          data-testid="hud-spotter-right-bar"
+          className={`pointer-events-none hidden lg:block absolute -right-2.5 top-2 bottom-2 w-1.5 rounded-full transition-colors ${
+            spotter.threeWide
+              ? 'bg-rose-400 shadow-[0_0_12px_rgba(251,113,133,0.75)]'
+              : spotter.right
+                ? 'bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.7)]'
+                : 'bg-white/[0.04]'
+          }`}
+        />
+        <section
+          className={`flex flex-col justify-between rounded-xl border bg-[#101520] p-6 transition-colors ${
+            hudMinimal ? 'lg:col-span-12' : 'lg:col-span-8'
+          } ${
+            deltaGlow.kind === 'faster'
+              ? 'border-emerald-500/40'
+              : deltaGlow.kind === 'slower'
+                ? 'border-rose-500/40'
+                : 'border-white/[0.06]'
+          }`}
+        >
+          {/* 0.2s Peripheral Delta Bar */}
+          <div className="mb-5" aria-label="Peripheral delta indicator" data-testid="hud-delta-bar">
+            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+              <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/25" />
+              {deltaGlow.kind === 'faster' && (
+                <div
+                  className="absolute right-1/2 top-0 bottom-0 rounded-l-full bg-emerald-400 transition-all duration-100"
+                  style={{ width: `${deltaGlow.barPct}%` }}
+                />
+              )}
+              {deltaGlow.kind === 'slower' && (
+                <div
+                  className="absolute left-1/2 top-0 bottom-0 rounded-r-full bg-rose-400 transition-all duration-100"
+                  style={{ width: `${deltaGlow.barPct}%` }}
+                />
+              )}
+            </div>
+            <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500">
+              <span>Faster</span>
+              <span>Target</span>
+              <span>Slower</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-3 items-baseline gap-4 border-b border-white/[0.06] pb-5 font-mono tabular-nums">
             <div>
               <div className="font-sans text-xs font-medium text-slate-400">Delta to Ref</div>
@@ -263,7 +442,32 @@ export function CockpitHudView({
             </div>
           </div>
 
+          {/* Compact Live Trail-Brake / Throttle Bars in Overlay Mode */}
+          {hudMinimal && (
+            <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-4 font-mono text-xs tabular-nums">
+              <div>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-slate-400">Brake</span>
+                  <span className="text-rose-400">{Math.round(frame.brake * 100)}%</span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="h-full rounded-full bg-rose-500 transition-all duration-75" style={{ width: `${Math.round(frame.brake * 100)}%` }} />
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-slate-400">Throttle</span>
+                  <span className="text-emerald-400">{Math.round(frame.throttle * 100)}%</span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="h-full rounded-full bg-emerald-500 transition-all duration-75" style={{ width: `${Math.round(frame.throttle * 100)}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Pedal Trace — flat surface, no inner border box */}
+          {!hudMinimal && (
           <div className="mt-6" data-testid="live-pedal-ribbon">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-3">
@@ -329,8 +533,10 @@ export function CockpitHudView({
               </svg>
             </div>
           </div>
+          )}
 
           {/* 4-Corner Tire Temp Strip */}
+          {!hudMinimal && (
           <div className="mt-5 grid grid-cols-4 divide-x divide-white/[0.06] border-t border-white/[0.06] pt-4 font-mono text-xs tabular-nums">
             {(['fl', 'fr', 'rl', 'rr'] as const).map((k, idx) => {
               const t = frame.tireTempC[k];
@@ -350,9 +556,11 @@ export function CockpitHudView({
               );
             })}
           </div>
+          )}
         </section>
 
         {/* Right: Track Minimap + Live Engineer Voice Comms */}
+        {!hudMinimal && (
         <aside className="flex flex-col justify-between gap-5 rounded-xl border border-white/[0.06] bg-[#101520] p-6 lg:col-span-4">
           <div>
             <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
@@ -408,10 +616,10 @@ export function CockpitHudView({
                   type="button"
                   onClick={onToggleLiveVoice}
                   data-testid="live-voice-toggle"
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     liveVoiceStatus === 'listening' || liveVoiceStatus === 'speaking'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/[0.12] bg-white/[0.05] text-slate-100 hover:bg-white/[0.1]'
                   }`}
                 >
                   {liveVoiceStatus === 'listening' || liveVoiceStatus === 'speaking' ? (
@@ -466,21 +674,53 @@ export function CockpitHudView({
             </form>
           </div>
         </aside>
+        )}
       </div>
 
-      {/* Quiet Flat Rig Hotkeys Line */}
+      {/* Quiet Flat Rig Hotkeys + Second-Monitor Overlay Controls */}
       <div
         data-testid="cockpit-hotkeys-bar"
-        className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3.5 text-xs text-slate-500"
+        className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3.5 text-xs text-slate-500"
       >
-        <span className="font-medium text-slate-400">Shortcuts</span>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">P</kbd> Pit Wall</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">T</kbd> Telemetry</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">V</kbd> Live Voice</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">M</kbd> Mute</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">R</kbd> Pit Check</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cyan-300">?</kbd> Guide</span>
+          <span className="font-sans font-medium text-slate-400">Shortcuts</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">P</kbd> Pit Wall</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">T</kbd> Telemetry</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">V</kbd> Voice</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">M</kbd> Mute</span>
+          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">R</kbd> Pit</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px]" data-testid="hud-overlay-controls">
+          <div className="flex items-center gap-1">
+            <span className="text-slate-500">Scale</span>
+            {(['90', '100', '115'] as const).map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => handleSetScale(val)}
+                className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
+                  hudScale === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {val}%
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-slate-500">Opacity</span>
+            {(['65', '85', '100'] as const).map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => handleSetOpacity(val)}
+                className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
+                  hudOpacity === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {val}%
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>

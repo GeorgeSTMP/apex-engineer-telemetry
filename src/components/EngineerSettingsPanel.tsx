@@ -72,11 +72,11 @@ function ToggleSwitch({ checked, onChange, ariaLabel, testId }: ToggleSwitchProp
       />
       <span
         aria-hidden="true"
-        className="h-5 w-9 rounded-full bg-white/[0.12] transition-colors peer-checked:bg-cyan-500 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-400/70 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#0F131C]"
+        className="h-5 w-9 rounded-full border border-white/[0.12] bg-slate-800 transition-colors peer-checked:border-cyan-400/60 peer-checked:bg-cyan-500 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-400/70 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#0F131C]"
       />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
+        className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-slate-300 shadow-sm transition-transform peer-checked:translate-x-4 peer-checked:bg-white"
       />
     </span>
   );
@@ -318,7 +318,7 @@ export function EngineerSettingsPanel({
             type="button"
             onClick={onTestCallout}
             data-testid="test-engineer-voice-btn"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-500/15 px-3 text-xs font-medium text-cyan-300 hover:bg-cyan-500/25 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Test Voice</span>
@@ -367,7 +367,7 @@ export function EngineerSettingsPanel({
                 type="button"
                 onClick={() => setShowSaveBar((v) => !v)}
                 data-testid="new-custom-preset-btn"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-white/[0.05] hover:text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{showSaveBar ? 'Cancel' : 'Save as custom'}</span>
@@ -397,12 +397,15 @@ export function EngineerSettingsPanel({
                       }}
                       className="w-full pr-6 text-left cursor-pointer"
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <span className="text-[13px] font-semibold text-slate-100">
                           {preset.label}
                         </span>
                         {active && (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-300">
+                            <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>Active</span>
+                          </span>
                         )}
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-slate-400">
@@ -418,8 +421,9 @@ export function EngineerSettingsPanel({
                       data-testid={`preset-copy-${preset.id}-btn`}
                       title="Copy & customize this preset"
                       aria-label={`Copy and edit ${preset.label}`}
-                      className="absolute right-2.5 top-2.5 rounded-md p-1.5 text-slate-500 opacity-60 hover:bg-white/[0.06] hover:text-cyan-300 hover:opacity-100 transition-all cursor-pointer"
+                      className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-slate-500 hover:bg-white/[0.06] hover:text-slate-200 transition-colors cursor-pointer"
                     >
+                      <span className="hidden group-hover:inline">Copy</span>
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
@@ -612,7 +616,7 @@ export function EngineerSettingsPanel({
                       <button
                         type="button"
                         onClick={() => applySettingPatch(setModuleCategoryInPatch(settings, cat, true))}
-                        className="text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                        className="text-slate-300 hover:text-white transition-colors cursor-pointer"
                       >
                         All on
                       </button>

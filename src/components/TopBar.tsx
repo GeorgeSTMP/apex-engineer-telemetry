@@ -32,9 +32,9 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
 const VIEW_TITLES: Record<AppView, string> = {
   pitwall: 'Pit Wall',
   cockpit: 'Drive HUD',
-  telemetry: 'Telemetry Lab',
+  telemetry: 'Telemetry',
   progress: 'Driver DNA',
-  bridge: 'Setup Garage',
+  bridge: 'Car Setup',
 };
 
 export function TopBar({
@@ -93,24 +93,10 @@ export function TopBar({
             <span>ApexEngineer</span>
           </a>
 
-          <div className="hidden lg:flex min-w-0 items-center gap-2.5 text-sm">
+          <div className="hidden lg:flex min-w-0 items-center">
             <span className="font-display text-base font-semibold text-slate-100 whitespace-nowrap">
               {VIEW_TITLES[activeView]}
             </span>
-            {trackName && (
-              <>
-                <span className="text-slate-600" aria-hidden="true">/</span>
-                <span className="truncate text-xs text-slate-400">{simDisplayName}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="truncate text-xs text-slate-300">{trackName}</span>
-              </>
-            )}
-            {carName && (
-              <>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="truncate text-xs font-medium text-cyan-300">{carName}</span>
-              </>
-            )}
           </div>
         </div>
 

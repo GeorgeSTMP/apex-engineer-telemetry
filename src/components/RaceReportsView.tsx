@@ -56,6 +56,8 @@ export function RaceReportsView({
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedCornerId, setSelectedCornerId] = useState<string>('');
+  const [guidedCornerIdx, setGuidedCornerIdx] = useState<number>(0);
+  const [showAllFixes, setShowAllFixes] = useState<boolean>(false);
   const [isPresentationOpen, setIsPresentationOpen] = useState(false);
 
   useEffect(() => {
@@ -90,8 +92,23 @@ export function RaceReportsView({
       reportTrack.corners[0]?.id ??
       '';
     setSelectedCornerId(topCornerId);
+    setGuidedCornerIdx(0);
     setAiError(null);
   }, [selectedReport?.id]);
+
+  const topGuidedCorners = useMemo(() => {
+    if (!selectedReport) return [];
+    return [...selectedReport.cornerComparisons]
+      .filter((c) => c.timeLostSec > 0.01)
+      .sort((a, b) => b.timeLostSec - a.timeLostSec)
+      .slice(0, 3);
+  }, [selectedReport]);
+
+  const guidedCorner = topGuidedCorners[guidedCornerIdx] ?? topGuidedCorners[0] ?? null;
+  const guidedFix = useMemo(() => {
+    if (!selectedReport || !guidedCorner) return null;
+    return selectedReport.mistakeFixes.find((f) => f.cornerId === guidedCorner.cornerId) ?? null;
+  }, [selectedReport, guidedCorner]);
 
   const projection = useMemo(() => {
     if (!selectedReport) return null;
@@ -355,6 +372,91 @@ export function RaceReportsView({
               </div>
             </section>
 
+            {/* Guided Single-Corner Coaching Flow (Track Titan style) */}
+            {guidedCorner && (
+              <section
+                data-testid="guided-coaching-flow"
+                className="rounded-xl border border-white/[0.08] bg-[#101520] p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-medium text-cyan-400">
+                      Guided Coaching Flow · Focus {guidedCornerIdx + 1} of {topGuidedCorners.length}
+                    </div>
+                    <h3 className="mt-0.5 font-display text-base font-semibold text-slate-100">
+                      Fix T{guidedCorner.cornerNumber} · {guidedCorner.cornerName} First
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCornerId(guidedCorner.cornerId);
+                        document
+                          .querySelector('[data-testid="post-race-line-map"]')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
+                    >
+                      Show on map
+                    </button>
+                    {topGuidedCorners.length > 1 && (
+                      <button
+                        type="button"
+                        data-testid="guided-next-corner-btn"
+                        onClick={() => {
+                          const next = (guidedCornerIdx + 1) % topGuidedCorners.length;
+                          setGuidedCornerIdx(next);
+                          setSelectedCornerId(topGuidedCorners[next].cornerId);
+                        }}
+                        className="inline-flex h-8 items-center rounded-lg bg-cyan-500 px-3 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer whitespace-nowrap"
+                      >
+                        Next corner →
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 border-t border-white/[0.06] pt-4 sm:grid-cols-3">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">1. Where you lost time</div>
+                    <div className="mt-1 font-mono text-lg font-bold text-amber-400 tabular-nums">
+                      +{guidedCorner.timeLostSec.toFixed(2)}s / lap
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                      Brake {guidedCorner.brakingDeltaMeters >= 0 ? `+${guidedCorner.brakingDeltaMeters}m` : `${guidedCorner.brakingDeltaMeters}m`} · Apex {guidedCorner.minApexSpeedDeltaKmh >= 0 ? `+${guidedCorner.minApexSpeedDeltaKmh}` : guidedCorner.minApexSpeedDeltaKmh} km/h
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">2. What happened vs Ref</div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-200">
+                      {guidedFix?.watchOutDetail || guidedCorner.primaryIssue}
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">3. Try this next lap</div>
+                    <p className="mt-1 text-xs leading-relaxed text-emerald-300">
+                      {guidedFix?.howToFix || guidedCorner.primaryIssue}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSpeakText(
+                          `Turn ${guidedCorner.cornerNumber} ${guidedCorner.cornerName}: ${guidedFix?.howToFix || guidedCorner.primaryIssue}`
+                        )
+                      }
+                      className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <Volume2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Hear cue</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
             <PostRaceLineMap
               report={selectedReport}
               selectedCornerId={selectedCornerId}
@@ -483,25 +585,31 @@ export function RaceReportsView({
               )}
             </section>
 
-            {/* Mistake Breakdown */}
+            {/* Mistake Breakdown (Collapsible to avoid repeating Guided Coaching Flow) */}
             <section className="space-y-3 border-t border-white/[0.06] pt-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-base font-semibold text-slate-100">
                     Mistake Fixes &amp; Time Simulator
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    Toggle fixes to preview your projected lap time.
+                    {selectedReport.mistakeFixes.length} fixes · Late {selectedReport.mistakeCounts.lateBrakes} · Lock {selectedReport.mistakeCounts.lockups} · Snap {selectedReport.mistakeCounts.exitSnaps} · Off {selectedReport.mistakeCounts.offTracks}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500 tabular-nums">
-                  <span>Late {selectedReport.mistakeCounts.lateBrakes}</span>
-                  <span>Lock {selectedReport.mistakeCounts.lockups}</span>
-                  <span>Snap {selectedReport.mistakeCounts.exitSnaps}</span>
-                  <span>Off {selectedReport.mistakeCounts.offTracks}</span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAllFixes((prev) => !prev)}
+                  aria-expanded={showAllFixes}
+                  data-testid="toggle-all-fixes-btn"
+                  className="inline-flex h-8 items-center rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.07] cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  {showAllFixes
+                    ? 'Hide full list'
+                    : `Customize fixes (${enabledFixIds.length}/${selectedReport.mistakeFixes.length})`}
+                </button>
               </div>
 
+              {showAllFixes && (
               <div className="divide-y divide-white/[0.05] border-y border-white/[0.06]">
                 {selectedReport.mistakeFixes.map((fix) => {
                   const enabled = enabledFixIds.includes(fix.id);
@@ -570,6 +678,7 @@ export function RaceReportsView({
                   );
                 })}
               </div>
+              )}
             </section>
 
             {/* Lap Consistency Table */}

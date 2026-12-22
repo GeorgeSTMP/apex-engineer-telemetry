@@ -89,7 +89,8 @@ export function TelemetryLabView({
     initialCornerId || (track.corners[0]?.id ?? '')
   );
   const [traceScope, setTraceScope] = useState<'lap' | 'corner'>('lap');
-  const [showSteeringTrace, setShowSteeringTrace] = useState(true);
+  const [showAdvancedChannels, setShowAdvancedChannels] = useState(false);
+  const showSteeringTrace = showAdvancedChannels;
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [liveHoverIdx, setLiveHoverIdx] = useState<number | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<AiLapAnalysis | null>(null);
@@ -765,32 +766,31 @@ export function TelemetryLabView({
               className="rounded-lg bg-[#0A0E16] p-3.5"
               data-testid="live-telemetry-scopes"
             >
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-300 tabular-nums">
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isLiveActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-                      }`}
-                    />
-                    Rolling Window ({liveSeries.points.length}/120)
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-mono text-[11px] font-medium text-slate-300 tabular-nums">
+                    Window ({liveSeries.points.length}/120)
                   </span>
-                  <span className="text-xs text-cyan-400">― Speed</span>
-                  <span className="text-xs text-slate-400">-- Ref</span>
-                  <span className="text-xs text-sky-300">― Δt (s)</span>
-                  <span className="text-xs text-emerald-400">― Throttle</span>
-                  <span className="text-xs text-rose-400">― Brake</span>
-                  <span className="text-xs text-amber-400">.. F-Slip</span>
+                  <span className="text-[11px] text-cyan-400">― Speed</span>
+                  <span className="text-[11px] text-slate-400">-- Ref</span>
+                  <span className="text-[11px] text-sky-300">― Δt</span>
+                  <span className="text-[11px] text-emerald-400">― Thr</span>
+                  <span className="text-[11px] text-rose-400">― Brk</span>
+                  {showAdvancedChannels && (
+                    <span className="text-[11px] text-amber-400">.. Slip</span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setShowSteeringTrace((v) => !v)}
+                    data-testid="toggle-advanced-channels-btn"
+                    aria-pressed={showAdvancedChannels}
+                    onClick={() => setShowAdvancedChannels((v) => !v)}
                     className={`rounded-md border px-2 py-0.5 text-[11px] cursor-pointer whitespace-nowrap transition-colors ${
-                      showSteeringTrace
-                        ? 'border-violet-400/45 bg-violet-500/15 text-violet-200'
-                        : 'border-white/[0.08] text-slate-400 hover:text-slate-200'
+                      showAdvancedChannels
+                        ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
+                        : 'border-white/[0.1] bg-white/[0.03] text-slate-300 hover:text-white'
                     }`}
                   >
-                    {showSteeringTrace ? '― Steer: ON' : 'Steer: OFF'}
+                    {showAdvancedChannels ? 'Hide Advanced' : 'Advanced Channels'}
                   </button>
                 </div>
 
@@ -912,7 +912,7 @@ export function TelemetryLabView({
                       )}
                     </>
                   )}
-                  {liveFrontSlipPath && (
+                  {showAdvancedChannels && liveFrontSlipPath && (
                     <path d={liveFrontSlipPath} fill="none" stroke="#F59E0B" strokeWidth="1.5" strokeDasharray="3 3" />
                   )}
                   {liveThrottlePath && (
@@ -942,7 +942,7 @@ export function TelemetryLabView({
                 data-testid="live-telemetry-bottom-grid"
               >
                 {/* Live Circuit Sync Minimap */}
-                <div className="rounded-lg bg-[#0A0E16] p-4 lg:col-span-4">
+                <div className={`rounded-lg bg-[#0A0E16] p-4 ${showAdvancedChannels ? 'lg:col-span-4' : 'lg:col-span-6'}`}>
                   <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
                     <span className="font-medium text-slate-300">Live Circuit Sync</span>
                     <span className="font-mono text-[11px] tabular-nums text-cyan-300">
@@ -1012,15 +1012,16 @@ export function TelemetryLabView({
                   )}
                 </div>
 
-                {/* G-Force Friction Circle & Slip Monitor */}
+                {/* G-Force Friction Circle & Slip Monitor (shown in Advanced Channels) */}
+                {showAdvancedChannels && (
                 <div
                   className="rounded-lg bg-[#0A0E16] p-4 lg:col-span-4"
                   data-testid="live-gforce-circle"
                 >
-                  <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
-                    <span className="font-medium text-slate-300">G-Force &amp; Traction Circle</span>
-                    <span className="font-mono text-[11px] tabular-nums text-slate-300">
-                      Max {liveSeries.peakLatG.toFixed(2)}G Lat · {liveSeries.peakBrakeG.toFixed(2)}G Brk
+                  <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-slate-400">
+                    <span className="font-medium text-slate-300">G-Force Circle</span>
+                    <span className="font-mono text-[11px] tabular-nums text-slate-400 whitespace-nowrap">
+                      {liveSeries.peakLatG.toFixed(2)}G lat · {liveSeries.peakBrakeG.toFixed(2)}G brk
                     </span>
                   </div>
                   <div className="grid grid-cols-12 items-center gap-3">
@@ -1102,10 +1103,11 @@ export function TelemetryLabView({
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* 4-Corner Live Tires, Brakes & Energy */}
                 <div
-                  className="rounded-lg bg-[#0A0E16] p-4 lg:col-span-4"
+                  className={`rounded-lg bg-[#0A0E16] p-4 ${showAdvancedChannels ? 'lg:col-span-4' : 'lg:col-span-6'}`}
                   data-testid="live-four-corner-grid"
                 >
                   <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
@@ -1114,7 +1116,7 @@ export function TelemetryLabView({
                       Opt {car.optimalTireTempRange[0]}–{car.optimalTireTempRange[1]}°C
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 font-mono text-xs tabular-nums">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-white/[0.06] pt-2.5 font-mono text-xs tabular-nums">
                     {(
                       [
                         { key: 'fl', label: 'FL' },
@@ -1128,23 +1130,21 @@ export function TelemetryLabView({
                       const tWear = Math.round(liveFrame.tireWearPct[key]);
                       const bTemp = Math.round(liveFrame.brakeTempC[key]);
                       return (
-                        <div
-                          key={key}
-                          className="rounded-md bg-white/[0.03] px-2.5 py-2"
-                        >
-                          <div className="flex items-center justify-between">
+                        <div key={key} className="min-w-0">
+                          <div className="flex items-baseline justify-between gap-1">
                             <span className="font-sans text-[11px] font-semibold text-slate-400">{label}</span>
                             <span className={`text-sm font-bold ${renderTireTempTone(tTemp)}`}>
                               {tTemp}°C
                             </span>
                           </div>
-                          <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                            <span>{tPsi.toFixed(1)} PSI</span>
-                            <span>{tWear}% rubber</span>
+                          <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-400">
+                            {tPsi.toFixed(1)} psi · {tWear}%
                           </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Brake <span className={bTemp > 780 ? 'text-rose-400' : 'text-slate-300'}>{bTemp}°C</span>
-                          </div>
+                          {showAdvancedChannels && (
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              Brk <span className={bTemp > 780 ? 'text-rose-400' : 'text-slate-300'}>{bTemp}°C</span>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1333,17 +1333,21 @@ export function TelemetryLabView({
               <span className="text-xs text-sky-300">― Δt (s)</span>
               <span className="text-xs text-emerald-400">― Throttle</span>
               <span className="text-xs text-rose-400">― Brake</span>
-              <span className="text-xs text-amber-400">-- Ref Brake</span>
+              {showAdvancedChannels && (
+                <span className="text-xs text-amber-400">-- Ref Brake</span>
+              )}
               <button
                 type="button"
-                onClick={() => setShowSteeringTrace((v) => !v)}
+                data-testid="toggle-advanced-channels-btn"
+                aria-pressed={showAdvancedChannels}
+                onClick={() => setShowAdvancedChannels((v) => !v)}
                 className={`rounded-md border px-2 py-0.5 text-[11px] cursor-pointer whitespace-nowrap transition-colors ${
-                  showSteeringTrace
-                    ? 'border-violet-400/45 bg-violet-500/15 text-violet-200'
-                    : 'border-white/[0.08] text-slate-400 hover:text-slate-200'
+                  showAdvancedChannels
+                    ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
+                    : 'border-white/[0.1] bg-white/[0.03] text-slate-300 hover:text-white'
                 }`}
               >
-                {showSteeringTrace ? '― Steer: ON' : 'Steer: OFF'}
+                {showAdvancedChannels ? 'Hide Advanced' : 'Advanced Channels'}
               </button>
             </div>
             <div
@@ -1524,7 +1528,9 @@ export function TelemetryLabView({
                   strokeWidth="1.35"
                   strokeDasharray="4 4"
                 />
-                <path d={refBrakePath} fill="none" stroke="#F59E0B" strokeWidth="1.5" strokeDasharray="4 4" />
+                {showAdvancedChannels && (
+                  <path d={refBrakePath} fill="none" stroke="#F59E0B" strokeWidth="1.5" strokeDasharray="4 4" />
+                )}
                 <path d={userThrottlePath} fill="none" stroke="#10B981" strokeWidth="2" />
                 <path d={userBrakePath} fill="none" stroke="#EF4444" strokeWidth="2" />
                 {hoverSvgX !== null && (

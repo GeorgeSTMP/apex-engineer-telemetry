@@ -276,7 +276,7 @@ export function PitWallTrackMap({
 
       {/* Main SVG Radar Canvas */}
       <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-lg border border-white/[0.06] bg-[#0B0F18] p-2 ${MAP_CONTAINER_HEIGHT[mapSize]}`}
+        className={`relative flex items-center justify-center overflow-hidden rounded-lg bg-[#0A0E16] p-2 ${MAP_CONTAINER_HEIGHT[mapSize]}`}
       >
         <svg
           viewBox={activeViewBox}
@@ -560,18 +560,18 @@ export function PitWallTrackMap({
             );
           })()}
         </svg>
+      </div>
 
-        {/* Compact Unboxed Legend Overlay (bottom-left of radar canvas) */}
-        <div className="pointer-events-none absolute bottom-2 left-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[#0A0D13]/85 px-2 py-0.5 font-mono text-[10px] text-slate-400">
-          <span className="text-cyan-300">▸ YOU</span>
-          <span className="text-orange-400">▸ HY</span>
-          <span className="text-blue-400">▸ P2</span>
-          <span className="text-violet-400">▸ P3</span>
-          <span className="text-emerald-400">▸ GT3</span>
-          <span className="text-amber-300">▸ GTE</span>
-          <span className="text-rose-400">▸ Alongside</span>
-          <span className="text-slate-500">▸ PIT</span>
-        </div>
+      {/* Clean Unboxed Legend Row (below canvas so it never overlaps the track) */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-[10px] text-slate-500">
+        <span className="text-cyan-300">▸ YOU</span>
+        <span className="text-orange-400">▸ HY</span>
+        <span className="text-blue-400">▸ P2</span>
+        <span className="text-violet-400">▸ P3</span>
+        <span className="text-emerald-400">▸ GT3</span>
+        <span className="text-amber-300">▸ GTE</span>
+        <span className="text-rose-400">▸ Alongside</span>
+        <span className="text-slate-500">▸ PIT</span>
       </div>
 
       {/* Collapsible Selected Car Location Readout (Minimal by default, expandable for full grid) */}

@@ -15,6 +15,7 @@ import type {
   TrackProfile,
 } from '../types/telemetry';
 import { evaluateRacecraft } from './racecraft';
+import { isHighWorkloadTraffic } from './uxGuidance';
 
 export interface CooldownMap {
   hazard: number;
@@ -194,6 +195,7 @@ export function evaluateLiveTelemetry(
 
   const sectorFallback = `Sector ${frame.lapDistPct < 0.33 ? 1 : frame.lapDistPct < 0.66 ? 2 : 3}`;
   const cornerLabel = formatCornerLabel(activeCorner, 'en', sectorFallback);
+  const suppressNonUrgentForTraffic = isHighWorkloadTraffic(frame, track, car);
 
   const shortTurn = (corner: CornerDefinition | null | undefined, fallback = 'Ahead') =>
     corner ? `Turn ${corner.number}` : fallback;
@@ -1050,8 +1052,9 @@ export function evaluateLiveTelemetry(
     };
   }
 
-  // 6f. Sector splits (Sector 1 & Sector 2 timing loops)
+  // 6f. Sector splits (Sector 1 & Sector 2 timing loops — muted during close traffic)
   if (
+    !suppressNonUrgentForTraffic &&
     settings.sectorSplitsEnabled &&
     prevFrame &&
     frame.lapNumber === prevFrame.lapNumber &&
@@ -1079,8 +1082,9 @@ export function evaluateLiveTelemetry(
     }
   }
 
-  // 6g. Rival gap & winning battle coaching on straights
+  // 6g. Rival gap & winning battle coaching on straights (muted during wheel-to-wheel traffic)
   if (
+    !suppressNonUrgentForTraffic &&
     settings.gapSplitsEnabled &&
     !activeCorner &&
     frame.opponents &&
@@ -1126,8 +1130,9 @@ export function evaluateLiveTelemetry(
     }
   }
 
-  // 6h. Lift-and-coast fuel target callout (Endurance)
+  // 6h. Lift-and-coast fuel target callout (Endurance — muted during wheel-to-wheel traffic)
   if (
+    !suppressNonUrgentForTraffic &&
     settings.fuelSaveCallsEnabled &&
     !activeCorner &&
     frame.speedKmh > 180 &&
@@ -1152,8 +1157,9 @@ export function evaluateLiveTelemetry(
     };
   }
 
-  // 7. Pre-Corner Anticipation Cue before upcoming braking zone (always honors explicit preCornerCuesEnabled toggle)
+  // 7. Pre-Corner Anticipation Cue before upcoming braking zone (auto-yields in close traffic)
   if (
+    !suppressNonUrgentForTraffic &&
     preCornerEnabled &&
     track.corners.length > 0 &&
     canFire('pre_corner', 6500)
@@ -1196,8 +1202,9 @@ export function evaluateLiveTelemetry(
     }
   }
 
-  // 8. Positive / detailed coaching cue when approaching corner cleanly
+  // 8. Positive / detailed coaching cue when approaching corner cleanly (auto-yields in close traffic)
   if (
+    !suppressNonUrgentForTraffic &&
     settings.verbosity === 'detailed' &&
     activeCorner &&
     prevFrame &&

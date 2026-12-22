@@ -10,6 +10,8 @@ interface DriverProgressViewProps {
   onResetProfile: () => void;
   onImportProfile?: (profile: DriverProfile) => void;
   onInspectTelemetryCorner?: (trackId: string, cornerId: string) => void;
+  onStartDemo?: () => void;
+  onOpenSimBridge?: () => void;
 }
 
 const ALL_CLASSES: CarClass[] = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE'];
@@ -36,6 +38,8 @@ export function DriverProgressView({
   onResetProfile,
   onImportProfile,
   onInspectTelemetryCorner,
+  onStartDemo,
+  onOpenSimBridge,
 }: DriverProgressViewProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{
@@ -296,9 +300,38 @@ export function DriverProgressView({
           {history.length === 0 ? (
             <div
               data-testid="progress-chart-empty"
-              className="flex min-h-[180px] flex-1 items-center justify-center rounded-xl bg-white/[0.02] px-6 py-8 text-center text-sm text-slate-400"
+              className="flex min-h-[168px] flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-6 py-8 text-center"
             >
-              Drive completed laps in Practice Demo or your sim to plot your progression curves.
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-slate-200">No trend snapshots yet</p>
+                <p className="max-w-sm text-xs text-slate-400">
+                  Complete laps in your sim or run a quick demo lap to plot consistency, trail-braking, and delta curves.
+                </p>
+              </div>
+              {(onStartDemo || onOpenSimBridge) && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {onStartDemo && (
+                    <button
+                      type="button"
+                      onClick={onStartDemo}
+                      data-testid="dna-empty-demo-btn"
+                      className="inline-flex h-8 items-center rounded-lg bg-cyan-500 px-3 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      Run Demo Lap
+                    </button>
+                  )}
+                  {onOpenSimBridge && (
+                    <button
+                      type="button"
+                      onClick={onOpenSimBridge}
+                      data-testid="dna-empty-connect-btn"
+                      className="inline-flex h-8 items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.08] cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      Connect Sim
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-xl bg-[#0A0E16] p-4">
@@ -374,8 +407,11 @@ export function DriverProgressView({
           </div>
 
           {cornerEntries.length === 0 ? (
-            <div className="flex min-h-[180px] flex-1 items-center justify-center rounded-xl bg-white/[0.02] p-6 text-center text-sm text-slate-400">
-              Finish a lap on track to rank your weakest corners by mastery and braking delta.
+            <div className="flex min-h-[168px] flex-1 flex-col items-center justify-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
+              <p className="text-sm font-medium text-slate-200">Corner rankings unlock after Lap 1</p>
+              <p className="max-w-xs text-xs text-slate-400">
+                Your weakest turns will automatically sort here by time lost and braking consistency.
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-white/[0.06]">
@@ -438,6 +474,7 @@ export function DriverProgressView({
           <span className="text-xs text-slate-500">Hypercar · LMP2 · LMP3 · LMGT3 · GTE</span>
         </div>
 
+        {ALL_CLASSES.some((cls) => Boolean(driverProfile.classStats?.[cls])) ? (
         <div
           className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-0 lg:divide-x lg:divide-white/[0.06]"
           data-testid="progress-class-grid"
@@ -490,6 +527,14 @@ export function DriverProgressView({
             );
           })}
         </div>
+        ) : (
+          <div
+            data-testid="progress-class-grid"
+            className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3.5 text-xs text-slate-400"
+          >
+            Drive a lap in any class (Hypercar, LMP2, LMP3, LMGT3, or GTE) to unlock per-class pace and trail-braking scores.
+          </div>
+        )}
       </section>
 
       {/* Strengths & Focus — clean 2-column hairline lists */}

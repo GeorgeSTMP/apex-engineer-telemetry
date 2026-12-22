@@ -103,6 +103,8 @@ export function SetupGarageView({
   onSyncPitMenuToLmu,
   onOpenPitWall,
 }: SetupGarageViewProps) {
+  const [setupTab, setSetupTab] = useState<'engineer' | 'sheet'>('engineer');
+  const [showFineTuning, setShowFineTuning] = useState(false);
   const [aiAdvice, setAiAdvice] = useState<string | null>(null);
   const [aiStructured, setAiStructured] = useState<AiSetupAdviceStructured | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -447,22 +449,99 @@ export function SetupGarageView({
       : 'auto';
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left 5 Columns: Smart Driver Intake, Synthesized Diagnosis, Pit Strategy */}
-      <div className="flex flex-col gap-5 lg:col-span-5">
-        <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5">
-          <div className="flex items-start justify-between gap-3">
+    <div className="space-y-5">
+      {/* Urgent crash alert only when active */}
+      {pitStrategy.crashAlertActive && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+        >
+          <div>
+            <div className="font-semibold text-rose-300">Crash / Damage Pit Call · Repairs ON</div>
+            <p className="mt-0.5 text-[11px] text-rose-200/90">{pitStrategy.crashReason}</p>
+          </div>
+          {onDismissCrashAlert && (
+            <button
+              type="button"
+              onClick={onDismissCrashAlert}
+              className="rounded-md bg-rose-950/60 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Clean Underline Tab Strip matching Telemetry */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06]">
+        <div className="flex items-center gap-6" role="tablist" aria-label="Car setup views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={setupTab === 'engineer'}
+            onClick={() => setSetupTab('engineer')}
+            data-testid="setup-subtab-engineer"
+            className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              setupTab === 'engineer'
+                ? 'border-cyan-400 text-slate-100'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Engineer &amp; Presets
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={setupTab === 'sheet'}
+            onClick={() => setSetupTab('sheet')}
+            data-testid="setup-subtab-sheet"
+            className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              setupTab === 'sheet'
+                ? 'border-cyan-400 text-slate-100'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Manual Sheet &amp; .svm{modifiedCount > 0 ? ` (${modifiedCount})` : ''}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 pb-2 text-xs">
+          {onSyncPitMenuToLmu && (pitMfdSyncStatus?.state === 'applied' || (settings?.preselectPitTiresInLmu ?? false)) && (
+            <button
+              type="button"
+              data-testid="garage-sync-lmu-mfd-btn"
+              onClick={onSyncPitMenuToLmu}
+              className="text-slate-400 hover:text-slate-200 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              Sync Pit MFD
+            </button>
+          )}
+          {onOpenPitWall && (
+            <button
+              type="button"
+              onClick={onOpenPitWall}
+              className="text-slate-400 hover:text-slate-200 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              Pit Plan on Pit Wall →
+            </button>
+          )}
+        </div>
+      </div>
+
+      {setupTab === 'engineer' ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          {/* Left 5 Columns: Smart Driver Intake & Diagnosis */}
+          <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:col-span-5">
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-100">
+              <h1 className="font-display text-xl font-bold tracking-tight text-slate-100">
                 Smart Setup Engineer
               </h1>
               <p className="mt-1 text-xs text-slate-400">
-                Describe how {car.name} feels on {track.name} — combined with live telemetry, corner deltas, and conditions.
+                Describe how the car feels and apply targeted clicks matched to your telemetry.
               </p>
             </div>
-          </div>
 
-          {/* Primary Symptom + Target Corner */}
+            {/* Primary Symptom + Target Corner */}
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="symptom-select" className="block text-xs font-medium text-slate-300">
@@ -478,7 +557,7 @@ export function SetupGarageView({
                 }
                 className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.1] bg-[#0B0F18] px-2.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
               >
-                <option value="auto">Auto (From Notes &amp; Telemetry)</option>
+                <option value="auto">Auto (Notes &amp; Data)</option>
                 {HANDLING_SYMPTOMS.map((sym) => (
                   <option key={sym.id} value={sym.id}>
                     {sym.label}
@@ -497,7 +576,7 @@ export function SetupGarageView({
                 onChange={(e) => onUpdateSetupIntake({ cornerFocusId: e.target.value })}
                 className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.1] bg-[#0B0F18] px-2.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
               >
-                <option value="auto">Auto (Notes / Worst Time Loss)</option>
+                <option value="auto">Auto (Worst Corner)</option>
                 {track.corners.map((corner) => (
                   <option key={corner.id} value={corner.id}>
                     T{corner.number} · {corner.name}
@@ -507,144 +586,21 @@ export function SetupGarageView({
             </div>
           </div>
 
-          {/* Track Condition / Stint Goal / Braking Feel */}
-          <div className="mt-4 space-y-3">
-            <div>
-              <div className="text-[11px] font-medium text-slate-400">Track Condition</div>
-              <div className="mt-1 grid grid-cols-2 gap-1 rounded-lg bg-[#0A0E16] p-1 sm:grid-cols-4 sm:gap-0.5" role="group" aria-label="Track condition">
-                {TRACK_CONDITIONS.map((cond) => {
-                  const active = setupIntake.trackCondition === cond.id;
-                  return (
-                    <button
-                      key={cond.id}
-                      type="button"
-                      onClick={() => onUpdateSetupIntake({ trackCondition: cond.id })}
-                      data-testid={`track-cond-${cond.id}`}
-                      className={`h-7 rounded-md px-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-cyan-500/15 text-cyan-200'
-                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-                      }`}
-                    >
-                      {cond.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[11px] font-medium text-slate-400">Stint Goal</div>
-              <div className="mt-1 grid grid-cols-3 gap-0.5 rounded-lg bg-[#0A0E16] p-1" role="group" aria-label="Stint goal">
-                {STINT_OBJECTIVES.map((obj) => {
-                  const active = setupIntake.stintObjective === obj.id;
-                  return (
-                    <button
-                      key={obj.id}
-                      type="button"
-                      onClick={() => onUpdateSetupIntake({ stintObjective: obj.id })}
-                      data-testid={`stint-goal-${obj.id}`}
-                      className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-cyan-500/15 text-cyan-200'
-                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-                      }`}
-                    >
-                      {obj.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[11px] font-medium text-slate-400">Braking Feel</div>
-              <div className="mt-1 grid grid-cols-3 gap-0.5 rounded-lg bg-[#0A0E16] p-1" role="group" aria-label="Braking feel">
-                {BRAKING_FEELS.map((feel) => {
-                  const active = setupIntake.brakingFeel === feel.id;
-                  return (
-                    <button
-                      key={feel.id}
-                      type="button"
-                      onClick={() => onUpdateSetupIntake({ brakingFeel: feel.id })}
-                      data-testid={`braking-feel-${feel.id}`}
-                      className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-cyan-500/15 text-cyan-200'
-                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-                      }`}
-                    >
-                      {feel.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Natural-Language Handling Feedback + Quick Symptoms */}
-          <div className="mt-4">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="driver-setup-notes" className="block text-xs font-medium text-slate-300">
-                Specific Handling &amp; Corner Feedback
-              </label>
-              {setupIntake.freeTextFeedback.trim() && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateSetupIntake({ freeTextFeedback: '' })}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer whitespace-nowrap"
-                >
-                  Clear notes
-                </button>
-              )}
-            </div>
-
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {QUICK_FEEDBACK_PHRASES.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => handleAppendQuickPhrase(item.phrase)}
-                  className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-slate-300 hover:bg-cyan-500/15 hover:text-cyan-200 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  + {item.label}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              id="driver-setup-notes"
-              rows={2}
-              value={setupIntake.freeTextFeedback}
-              onChange={(e) => onUpdateSetupIntake({ freeTextFeedback: e.target.value })}
-              placeholder="e.g., Rear snaps exiting Porsche Curves and fronts lock under braking..."
-              className="mt-2 w-full rounded-lg border border-white/[0.08] bg-[#0A0E16] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-            />
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={setupIntake.useTelemetrySignals}
-              onClick={() => onUpdateSetupIntake({ useTelemetrySignals: !setupIntake.useTelemetrySignals })}
-              className="mt-2.5 flex w-full items-center justify-between gap-3 py-1 text-left text-xs text-slate-300 cursor-pointer"
-            >
-              <span>Blend live telemetry, tire temps &amp; driver habit history</span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                  setupIntake.useTelemetrySignals ? 'bg-cyan-400' : 'bg-white/[0.12]'
-                }`}
+          {/* Quick Symptom Chips */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {QUICK_FEEDBACK_PHRASES.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => handleAppendQuickPhrase(item.phrase)}
+                className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-slate-300 hover:bg-cyan-500/15 hover:text-cyan-200 cursor-pointer whitespace-nowrap transition-colors"
               >
-                <span
-                  className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 transition-transform ${
-                    setupIntake.useTelemetrySignals ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                  }`}
-                />
-              </span>
-            </button>
+                + {item.label}
+              </button>
+            ))}
           </div>
 
-          {/* Synthesized Setup Plan */}
+          {/* Synthesized Setup Plan — Above the Fold */}
           <div className="mt-4 border-t border-white/[0.06] pt-4" data-testid="setup-diagnosis-card">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-cyan-300">Recommended Setup Changes</span>
@@ -665,7 +621,6 @@ export function SetupGarageView({
               <span>{car.carClass} Legal</span>
             </div>
 
-            {/* Detected Multi-Signal Attribution (Zero-Pill Hairline List) */}
             {smartPlan.signals.length > 0 && (
               <div
                 className="mt-2.5 divide-y divide-white/[0.05] border-y border-white/[0.06] py-0.5"
@@ -679,8 +634,6 @@ export function SetupGarageView({
                 ))}
               </div>
             )}
-
-            <p className="mt-2.5 text-xs leading-relaxed text-slate-300">{smartPlan.summary}</p>
 
             <div className="mt-3 divide-y divide-white/[0.06]">
               {smartPlan.adjustments.map((adj, idx) => (
@@ -727,6 +680,152 @@ export function SetupGarageView({
               <p className="mt-2.5 text-xs font-medium text-emerald-400" role="status">
                 {appliedBanner}
               </p>
+            )}
+          </div>
+
+          {/* Secondary Conditions & Detailed Notes (Progressive Disclosure) */}
+          <div className="mt-4 border-t border-white/[0.06] pt-3">
+            <button
+              type="button"
+              onClick={() => setShowFineTuning((prev) => !prev)}
+              aria-expanded={showFineTuning}
+              data-testid="setup-fine-tuning-toggle"
+              className="flex w-full items-center justify-between gap-2 py-1 text-left text-xs text-slate-400 hover:text-slate-200 cursor-pointer transition-colors"
+            >
+              <span>
+                Conditions &amp; notes ·{' '}
+                <span className="text-slate-300">
+                  {TRACK_CONDITIONS.find((c) => c.id === setupIntake.trackCondition)?.label ?? 'Optimal'}
+                  {' · '}
+                  {STINT_OBJECTIVES.find((o) => o.id === setupIntake.stintObjective)?.label ?? 'Balanced Race'}
+                </span>
+              </span>
+              <span className="font-medium text-cyan-400 shrink-0">
+                {showFineTuning ? 'Hide' : 'Tune'}
+              </span>
+            </button>
+
+            {showFineTuning && (
+              <div className="mt-3 space-y-3">
+                <div>
+                  <div className="text-[11px] font-medium text-slate-400">Track Condition</div>
+                  <div className="mt-1 grid grid-cols-2 gap-1 rounded-lg bg-[#0A0E16] p-1 sm:grid-cols-4 sm:gap-0.5" role="group" aria-label="Track condition">
+                    {TRACK_CONDITIONS.map((cond) => {
+                      const active = setupIntake.trackCondition === cond.id;
+                      return (
+                        <button
+                          key={cond.id}
+                          type="button"
+                          onClick={() => onUpdateSetupIntake({ trackCondition: cond.id })}
+                          data-testid={`track-cond-${cond.id}`}
+                          className={`h-7 rounded-md px-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-cyan-500/15 text-cyan-200'
+                              : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                          }`}
+                        >
+                          {cond.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-medium text-slate-400">Stint Goal</div>
+                  <div className="mt-1 grid grid-cols-3 gap-0.5 rounded-lg bg-[#0A0E16] p-1" role="group" aria-label="Stint goal">
+                    {STINT_OBJECTIVES.map((obj) => {
+                      const active = setupIntake.stintObjective === obj.id;
+                      return (
+                        <button
+                          key={obj.id}
+                          type="button"
+                          onClick={() => onUpdateSetupIntake({ stintObjective: obj.id })}
+                          data-testid={`stint-goal-${obj.id}`}
+                          className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-cyan-500/15 text-cyan-200'
+                              : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                          }`}
+                        >
+                          {obj.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-medium text-slate-400">Braking Feel</div>
+                  <div className="mt-1 grid grid-cols-3 gap-0.5 rounded-lg bg-[#0A0E16] p-1" role="group" aria-label="Braking feel">
+                    {BRAKING_FEELS.map((feel) => {
+                      const active = setupIntake.brakingFeel === feel.id;
+                      return (
+                        <button
+                          key={feel.id}
+                          type="button"
+                          onClick={() => onUpdateSetupIntake({ brakingFeel: feel.id })}
+                          data-testid={`braking-feel-${feel.id}`}
+                          className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-cyan-500/15 text-cyan-200'
+                              : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                          }`}
+                        >
+                          {feel.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="driver-setup-notes" className="block text-xs font-medium text-slate-300">
+                      Detailed Handling Notes
+                    </label>
+                    {setupIntake.freeTextFeedback.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSetupIntake({ freeTextFeedback: '' })}
+                        className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer whitespace-nowrap"
+                      >
+                        Clear notes
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id="driver-setup-notes"
+                    rows={2}
+                    value={setupIntake.freeTextFeedback}
+                    onChange={(e) => onUpdateSetupIntake({ freeTextFeedback: e.target.value })}
+                    placeholder="e.g., Rear snaps exiting Porsche Curves and fronts lock under braking..."
+                    className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#0A0E16] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={setupIntake.useTelemetrySignals}
+                  onClick={() => onUpdateSetupIntake({ useTelemetrySignals: !setupIntake.useTelemetrySignals })}
+                  className="flex w-full items-center justify-between gap-3 py-1 text-left text-xs text-slate-300 cursor-pointer"
+                >
+                  <span>Blend live telemetry, tire temps &amp; driver habit history</span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      setupIntake.useTelemetrySignals ? 'bg-cyan-400' : 'bg-white/[0.12]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 transition-transform ${
+                        setupIntake.useTelemetrySignals ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -778,126 +877,143 @@ export function SetupGarageView({
           )}
         </section>
 
-        {/* Concise Pit Plan Readout (configured on Pit Wall) */}
-        <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5" data-testid="garage-pit-strategy-card">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-slate-100">
-                Active Pit Plan Summary
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {pitStrategy.sessionPhaseDetectedLabel} · {pitStrategy.raceModeLabel} · {car.name}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {onSyncPitMenuToLmu && (
-                <button
-                  type="button"
-                  data-testid="garage-sync-lmu-mfd-btn"
-                  onClick={onSyncPitMenuToLmu}
-                  className="rounded-md bg-cyan-400/15 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-400/25 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  Sync MFD Now
-                </button>
-              )}
-              {onOpenPitWall && (
-                <button
-                  type="button"
-                  onClick={onOpenPitWall}
-                  className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-white/[0.05] hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  Configure on Pit Wall →
-                </button>
-              )}
-            </div>
-          </div>
-
-          {pitStrategy.crashAlertActive && (
-            <div
-              role="alert"
-              className="mt-3 flex items-start justify-between gap-2 rounded-lg border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
-            >
+        {/* Right 7 Columns: Curated Pro Setup Presets */}
+        <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:col-span-7" data-testid="lmu-pro-presets">
+          {simId !== 'lmu' ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-4">
               <div>
-                <div className="font-semibold text-rose-300">
-                  Crash / Damage Pit Call · Repairs ON
-                </div>
-                <p className="mt-0.5 text-[11px] text-rose-200/90">{pitStrategy.crashReason}</p>
+                <h2 className="font-display text-base font-semibold text-slate-100">
+                  Le Mans Ultimate Pro Setup Presets
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Curated Pro Presets are matched for Le Mans Ultimate ({car.name}).
+                </p>
               </div>
-              {onDismissCrashAlert && (
+              <button
+                type="button"
+                onClick={onSwitchToLmu}
+                className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1] cursor-pointer whitespace-nowrap transition-colors"
+              >
+                Switch to Le Mans Ultimate
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-tight text-slate-100">
+                    Pro Setup Presets
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Scored for your driving style ({driverProfile.isNewToGame ? 'Newcomer' : driverProfile.skillTier}, {driverProfile.habits.brakingConsistencyPct}% consistency).
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={onDismissCrashAlert}
-                  className="rounded border border-rose-400/45 bg-rose-950/50 px-2 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-500/20 cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={handleAskAiPresetMatch}
+                  disabled={isLoadingPresetAi}
+                  data-testid="ai-preset-match-btn"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.07] disabled:opacity-50 cursor-pointer whitespace-nowrap transition-colors"
                 >
-                  Dismiss
+                  <Wrench className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  <span>{isLoadingPresetAi ? 'Matching...' : 'Match to My Style'}</span>
                 </button>
+              </div>
+
+              {(aiPresetRec || presetAiError) && (
+                <div className="mt-4 rounded-lg bg-[#0A0E16] p-3 text-xs">
+                  {presetAiError ? (
+                    <span className="text-rose-400">{presetAiError}</span>
+                  ) : (
+                    aiPresetRec && (
+                      <div className="space-y-1">
+                        <div className="font-semibold text-slate-100">{aiPresetRec.headline}</div>
+                        <p className="text-slate-300">{aiPresetRec.reasoning}</p>
+                        <p className="text-slate-400">{aiPresetRec.trackNotes}</p>
+                      </div>
+                    )
+                  )}
+                </div>
               )}
-            </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {lmuRecommendations.map((rec) => {
+                  const isLoaded = activePresetId === rec.preset.id;
+                  const isAiPick = aiPresetRec?.recommendedPresetId === rec.preset.id || (!aiPresetRec && rec.isTopPick);
+                  const s = rec.preset.setup;
+                  return (
+                    <div
+                      key={rec.preset.id}
+                      data-testid={`lmu-preset-${rec.preset.id}`}
+                      className={`flex flex-col justify-between rounded-lg p-4 transition-colors ${
+                        isLoaded
+                          ? 'bg-emerald-500/[0.07] ring-1 ring-inset ring-emerald-500/40'
+                          : isAiPick
+                            ? 'bg-cyan-500/[0.06] ring-1 ring-inset ring-cyan-400/35'
+                            : 'bg-[#0A0E16]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-400 truncate">
+                            {rec.preset.tag}
+                          </span>
+                          <span
+                            className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                              isAiPick ? 'text-cyan-300' : 'text-slate-400'
+                            }`}
+                          >
+                            {isAiPick ? `Top Pick · ${rec.matchScore}%` : `${rec.matchScore}%`}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[13px] font-semibold leading-snug text-slate-100">
+                          {rec.preset.name}
+                        </div>
+
+                        <p className="mt-2.5 text-xs leading-relaxed text-slate-400">
+                          {rec.reasons[0]}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-slate-400">
+                          <span>
+                            {getLmuCarClassRules(car.carClass).hasAdjustableFrontWing
+                              ? `Wing ${s.frontWingDeg.toFixed(1)}/${s.rearWingDeg.toFixed(1)}°`
+                              : `Rear Wing ${s.rearWingDeg.toFixed(1)}°`}
+                          </span>
+                          <span>Bias {s.brakeBiasPct.toFixed(1)}%</span>
+                          <span>TC {s.tcLevel}</span>
+                          <span>ARB {s.frontArbClicks}/{s.rearArbClicks}</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/[0.05] pt-2.5">
+                        <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
+                          Est. -{rec.estimatedGainSec.toFixed(2)}s / lap
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyLmuPreset(rec)}
+                          className={`inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            isLoaded
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white'
+                          }`}
+                        >
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                          <span>{isLoaded ? 'Loaded' : 'Load'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
-
-          {((settings?.preselectPitTiresInLmu ?? false) ||
-            (pitMfdSyncStatus && pitMfdSyncStatus.state !== 'idle')) &&
-            pitMfdSyncStatus && (
-              <p
-                data-testid="garage-lmu-mfd-sync-status"
-                className={`mt-2 text-[11px] ${
-                  pitMfdSyncStatus.state === 'applied'
-                    ? 'text-emerald-400'
-                    : pitMfdSyncStatus.state === 'error'
-                      ? 'text-rose-400'
-                      : 'text-amber-300'
-                }`}
-              >
-                {pitMfdSyncStatus.state === 'idle' && (settings?.preselectPitTiresInLmu ?? false)
-                  ? 'Armed — waiting for live LMU session (:6397) to preselect pit tires & repairs.'
-                  : pitMfdSyncStatus.message}
-              </p>
-            )}
-
-          <div className="mt-3 grid grid-cols-2 divide-y divide-white/[0.06] border-y border-white/[0.06] py-2 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <div className="px-3 py-2.5">
-              <div className="text-[11px] font-medium text-slate-400">Pit Plan</div>
-              <div
-                className={`mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums ${
-                  pitStrategy.crashAlertActive
-                    ? 'text-rose-400'
-                    : pitStrategy.pitNeededThisRace
-                      ? 'text-cyan-400'
-                      : 'text-emerald-400'
-                }`}
-              >
-                {pitStrategy.crashAlertActive
-                  ? 'BOX NOW'
-                  : pitStrategy.pitNeededThisRace
-                    ? `Box L${pitStrategy.pitWindowStartLap}–${pitStrategy.pitWindowEndLap}`
-                    : `No Stop (L${pitStrategy.raceLengthLaps})`}
-              </div>
-            </div>
-            <div className="px-3 py-2.5">
-              <div className="text-[11px] font-medium text-slate-400">Refuel</div>
-              <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold text-slate-100 tabular-nums">
-                {pitStrategy.fuelToAddLiters.toFixed(0)} L
-              </div>
-            </div>
-            <div className="px-3 py-2.5">
-              <div className="text-[11px] font-medium text-slate-400">Now → Next Tires</div>
-              <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold text-cyan-300 truncate tabular-nums">
-                {pitStrategy.currentCompound} → {pitStrategy.pitTireCallHeadline}
-              </div>
-            </div>
-            <div className="px-3 py-2.5">
-              <div className="text-[11px] font-medium text-slate-400">Est. Stop</div>
-              <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold text-slate-100 tabular-nums">
-                {pitStrategy.pitNeededThisRace ? `${pitStrategy.pitStopDurationEstSec}s` : '0s'}
-              </div>
-            </div>
-          </div>
-          <p className="mt-2.5 text-xs text-slate-300">{pitStrategy.tireSelectionReason}</p>
         </section>
       </div>
-
-      {/* Right 7 Columns: Live Setup Sheet */}
-      <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:col-span-7">
+      ) : (
+      /* Tab 2: Spacious Full-Width Manual Setup Sheet & .svm Sync */
+      <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -906,22 +1022,22 @@ export function SetupGarageView({
               </h2>
               {modifiedCount > 0 && (
                 <span className="font-mono text-xs font-medium text-cyan-300 tabular-nums" data-testid="setup-modified-count">
-                  · {modifiedCount} modified from baseline
+                  · {modifiedCount} modified
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-400">
-              {car.carClass} · {track.name}
+            <p className="mt-0.5 text-xs text-slate-400">
+              {car.carClass} · Fine-tune individual parameters or save directly to your game folder.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onResetSetup}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset Baseline</span>
+              <span>Reset</span>
             </button>
             <button
               type="button"
@@ -929,7 +1045,7 @@ export function SetupGarageView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300 cursor-pointer whitespace-nowrap transition-colors"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Export LMU Setup (.svm)</span>
+              <span>Export .svm</span>
             </button>
           </div>
         </div>
@@ -1005,148 +1121,7 @@ export function SetupGarageView({
           )}
         </div>
 
-        {/* Le Mans Ultimate Pro Setup Presets (Flat Hairline-Separated Block) */}
-        <div
-          className="mt-5 border-b border-white/[0.06] pb-5"
-          data-testid="lmu-pro-presets"
-        >
-          {simId !== 'lmu' ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#0A0E16] p-4">
-              <div>
-                <h3 className="font-display text-sm font-semibold text-slate-200">
-                  Le Mans Ultimate Pro Setup Presets
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  AI-tailored Pro Presets are curated for Le Mans Ultimate ({car.name}).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onSwitchToLmu}
-                className="rounded-lg bg-cyan-400/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/25 cursor-pointer whitespace-nowrap transition-colors"
-              >
-                Switch to Le Mans Ultimate
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-slate-100">
-                    LMU Pro Setup Presets · AI Driver &amp; Track Match
-                  </h3>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Scored from your style ({driverProfile.isNewToGame ? 'Newcomer' : driverProfile.skillTier}, {driverProfile.habits.brakingConsistencyPct}% consistency) on {track.name}.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAskAiPresetMatch}
-                  disabled={isLoadingPresetAi}
-                  data-testid="ai-preset-match-btn"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-cyan-200 hover:border-cyan-400/45 disabled:opacity-50 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isLoadingPresetAi ? 'Analyzing...' : 'AI Deep-Match Preset'}</span>
-                </button>
-              </div>
-
-              {(aiPresetRec || presetAiError) && (
-                <div className="mb-3 rounded-lg border border-cyan-400/30 bg-cyan-500/[0.04] p-3 text-xs">
-                  {presetAiError ? (
-                    <span className="text-rose-400">{presetAiError}</span>
-                  ) : (
-                    aiPresetRec && (
-                      <div className="space-y-1">
-                        <div className="font-semibold text-cyan-300">{aiPresetRec.headline}</div>
-                        <p className="text-slate-200">{aiPresetRec.reasoning}</p>
-                        <p className="text-slate-400">{aiPresetRec.trackNotes}</p>
-                      </div>
-                    )
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                {lmuRecommendations.map((rec) => {
-                  const isLoaded = activePresetId === rec.preset.id;
-                  const isAiPick = aiPresetRec?.recommendedPresetId === rec.preset.id || (!aiPresetRec && rec.isTopPick);
-                  const s = rec.preset.setup;
-                  return (
-                    <div
-                      key={rec.preset.id}
-                      data-testid={`lmu-preset-${rec.preset.id}`}
-                      className={`flex flex-col justify-between rounded-lg p-3.5 transition-colors ${
-                        isLoaded
-                          ? 'bg-emerald-500/[0.07] ring-1 ring-inset ring-emerald-500/40'
-                          : isAiPick
-                            ? 'bg-cyan-500/[0.07] ring-1 ring-inset ring-cyan-400/40'
-                            : 'bg-[#0A0E16]'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-semibold text-slate-100">
-                              {rec.preset.name}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-slate-400">
-                              {rec.preset.tag} · {rec.preset.trackCategory}
-                            </div>
-                          </div>
-                          <span
-                            className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                              isAiPick ? 'text-cyan-300' : 'text-slate-400'
-                            }`}
-                          >
-                            {isAiPick ? `AI Pick · ${rec.matchScore}%` : `${rec.matchScore}%`}
-                          </span>
-                        </div>
-
-                        <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-                          {rec.reasons[0]}
-                        </p>
-
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-slate-400">
-                          <span>
-                            {getLmuCarClassRules(car.carClass).hasAdjustableFrontWing
-                              ? `Wing ${s.frontWingDeg.toFixed(1)}/${s.rearWingDeg.toFixed(1)}°`
-                              : `Rear Wing ${s.rearWingDeg.toFixed(1)}°`}
-                          </span>
-                          <span>Bias {s.brakeBiasPct.toFixed(1)}%</span>
-                          <span>TC {s.tcLevel}</span>
-                          <span>ARB {s.frontArbClicks}/{s.rearArbClicks}</span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.05] pt-2.5">
-                        <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
-                          Est. -{rec.estimatedGainSec.toFixed(2)}s / lap
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleApplyLmuPreset(rec)}
-                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                            isLoaded
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : isAiPick
-                                ? 'bg-cyan-400 font-semibold text-slate-950 hover:bg-cyan-300'
-                                : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1] hover:text-white'
-                          }`}
-                        >
-                          <Check className="h-3 w-3" aria-hidden="true" />
-                          <span>{isLoaded ? 'Loaded' : 'Load'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-6 md:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-x-10 gap-y-6 md:grid-cols-2">
           {/* Brakes & Electronics */}
           {(() => {
             const classRules = getLmuCarClassRules(car.carClass);
@@ -1167,7 +1142,7 @@ export function SetupGarageView({
                   />
                   <SetupStepperRow
                     label="Brake Migration"
-                    value={classRules.hasBrakeMigration ? `${setup.brakeMigrationPct.toFixed(1)}%` : `N/A (${car.carClass})`}
+                    value={classRules.hasBrakeMigration ? `${setup.brakeMigrationPct.toFixed(1)}%` : 'N/A'}
                     baseValue={classRules.hasBrakeMigration ? `${baseline.brakeMigrationPct.toFixed(1)}%` : 'N/A'}
                     modified={classRules.hasBrakeMigration && Math.abs(setup.brakeMigrationPct - baseline.brakeMigrationPct) > 0.05}
                     onDec={() => adjustNumber('brakeMigrationPct', -0.2, -5, 5, 1)}
@@ -1175,7 +1150,7 @@ export function SetupGarageView({
                     disabled={!classRules.hasBrakeMigration}
                   />
                   <SetupStepperRow
-                    label="Traction Control (TC)"
+                    label="Traction Control"
                     value={`Map ${setup.tcLevel}`}
                     baseValue={`Map ${baseline.tcLevel}`}
                     modified={setup.tcLevel !== baseline.tcLevel}
@@ -1184,8 +1159,8 @@ export function SetupGarageView({
                     onInc={() => adjustNumber('tcLevel', 1, 1, 10, 0)}
                   />
                   <SetupStepperRow
-                    label="ABS Intervention"
-                    value={!classRules.hasAbs ? `No ABS (${car.carClass})` : `Map ${setup.absLevel}`}
+                    label="ABS"
+                    value={!classRules.hasAbs ? 'No ABS' : `Map ${setup.absLevel}`}
                     baseValue={!classRules.hasAbs ? 'No ABS' : `Map ${baseline.absLevel}`}
                     modified={classRules.hasAbs && setup.absLevel !== baseline.absLevel}
                     onDec={() => adjustNumber('absLevel', -1, 0, 10, 0)}
@@ -1207,8 +1182,8 @@ export function SetupGarageView({
                 </h3>
                 <div className="mt-3 space-y-2.5">
                   <SetupStepperRow
-                    label="Front Wing / Diveplane"
-                    value={aeroRules.hasAdjustableFrontWing ? `${setup.frontWingDeg.toFixed(1)}°` : `Fixed (${car.carClass})`}
+                    label="Front Wing"
+                    value={aeroRules.hasAdjustableFrontWing ? `${setup.frontWingDeg.toFixed(1)}°` : 'Fixed'}
                     baseValue={aeroRules.hasAdjustableFrontWing ? `${baseline.frontWingDeg.toFixed(1)}°` : 'Fixed'}
                     modified={aeroRules.hasAdjustableFrontWing && Math.abs(setup.frontWingDeg - baseline.frontWingDeg) > 0.05}
                     testId="setup-front-wing"
@@ -1326,6 +1301,7 @@ export function SetupGarageView({
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }
