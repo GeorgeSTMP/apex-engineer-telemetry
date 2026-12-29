@@ -29,6 +29,7 @@ interface PitWallTrackMapProps {
   onChangeMapSize: (size: PitWallMapSize) => void;
   selectedCarId: string;
   onSelectCarId: (carId: string) => void;
+  rejoinPct?: number | null;
 }
 
 const SIZE_OPTIONS: Array<{ id: PitWallMapSize; short: string; label: string }> = [
@@ -94,6 +95,7 @@ export function PitWallTrackMap({
   onChangeMapSize,
   selectedCarId,
   onSelectCarId,
+  rejoinPct = null,
 }: PitWallTrackMapProps) {
   const [viewMode, setViewMode] = useState<PitWallMapViewMode>('circuit');
   const [zoomFactor, setZoomFactor] = useState<number>(2.5);
@@ -173,12 +175,12 @@ export function PitWallTrackMap({
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-slate-200">{track.name}</span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-400" aria-hidden="true">·</span>
           <span className="font-mono text-[11px] tabular-nums text-slate-400 whitespace-nowrap">
             {Math.round(frame.lapDistPct * track.lengthKm * 1000)}m /{' '}
             {Math.round(track.lengthKm * 1000)}m
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-400" aria-hidden="true">·</span>
           <span className="font-mono text-[11px] tabular-nums text-cyan-300 whitespace-nowrap" data-testid="map-cars-count">
             {roster.length} {roster.length === 1 ? 'car' : 'cars'} tracked
           </span>
@@ -211,7 +213,7 @@ export function PitWallTrackMap({
                     aria-pressed={classFilter === opt.id}
                     title={opt.id === 'all' ? 'Show all car classes on map' : `Filter map to ${opt.id} cars`}
                     data-testid={`map-class-filter-${opt.id}`}
-                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       classFilter === opt.id
                         ? 'bg-white/[0.12] text-white'
                         : 'text-slate-400 hover:text-slate-200'
@@ -235,7 +237,7 @@ export function PitWallTrackMap({
               aria-pressed={viewMode === 'circuit'}
               title="Full circuit overview"
               data-testid="map-view-circuit"
-              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'circuit'
                   ? 'bg-white/[0.12] text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -250,7 +252,7 @@ export function PitWallTrackMap({
               aria-pressed={viewMode === 'follow'}
               title="Follow active car with zoomable proximity radar"
               data-testid="map-view-follow"
-              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'follow'
                   ? 'bg-cyan-500/20 text-cyan-300'
                   : 'text-slate-400 hover:text-slate-200'
@@ -265,7 +267,7 @@ export function PitWallTrackMap({
                 onClick={() => setZoomFactor((z) => (z >= 3.5 ? 2.0 : Math.round((z + 0.75) * 100) / 100))}
                 title="Cycle radar zoom magnification"
                 data-testid="map-zoom-cycle"
-                className="rounded px-1.5 py-0.5 font-mono text-[10px] text-cyan-300 hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
+                className="rounded px-1.5 py-0.5 font-mono text-[11px] text-cyan-300 hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
               >
                 {zoomFactor.toFixed(1)}x
               </button>
@@ -559,11 +561,41 @@ export function PitWallTrackMap({
               </g>
             );
           })()}
+          {typeof rejoinPct === 'number' && Number.isFinite(rejoinPct) && (() => {
+            const pose = interpolateTrackPose(track, rejoinPct);
+            const markerScale = isWideLayout ? 0.9 : 1.05;
+            return (
+              <g data-testid="map-pit-rejoin-marker" pointerEvents="none">
+                <circle
+                  cx={pose.x}
+                  cy={pose.y}
+                  r={11 * markerScale}
+                  fill="#F59E0B"
+                  fillOpacity={0.14}
+                  stroke="#F59E0B"
+                  strokeWidth={1.6 * markerScale}
+                  strokeDasharray={`${3 * markerScale} ${2.5 * markerScale}`}
+                />
+                <text
+                  x={pose.x}
+                  y={pose.y - 16 * markerScale}
+                  textAnchor="middle"
+                  stroke="#090B10"
+                  strokeWidth={3 * markerScale}
+                  paintOrder="stroke"
+                  className="fill-amber-300 font-mono font-bold"
+                  style={{ fontSize: `${9.5 * markerScale}px` }}
+                >
+                  REJOIN
+                </text>
+              </g>
+            );
+          })()}
         </svg>
       </div>
 
       {/* Clean Unboxed Legend Row (below canvas so it never overlaps the track) */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-[10px] text-slate-500">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-[11px] text-slate-400">
         <span className="text-cyan-300">▸ YOU</span>
         <span className="text-orange-400">▸ HY</span>
         <span className="text-blue-400">▸ P2</span>
@@ -571,7 +603,7 @@ export function PitWallTrackMap({
         <span className="text-emerald-400">▸ GT3</span>
         <span className="text-amber-300">▸ GTE</span>
         <span className="text-rose-400">▸ Alongside</span>
-        <span className="text-slate-500">▸ PIT</span>
+        <span className="text-slate-400">▸ PIT</span>
       </div>
 
       {/* Collapsible Selected Car Location Readout (Minimal by default, expandable for full grid) */}
@@ -593,7 +625,7 @@ export function PitWallTrackMap({
                   <span className="font-medium text-slate-200 truncate">{selectedCar.driverName}</span>
                   {selectedCar.position !== undefined && (
                     <>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400" aria-hidden="true">·</span>
                       <span className="font-mono text-[11px] font-semibold text-cyan-300 tabular-nums">
                         P{selectedCar.position}
                       </span>
@@ -601,7 +633,7 @@ export function PitWallTrackMap({
                   )}
                   {selectedCar.lapsCompleted !== undefined && (
                     <>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400" aria-hidden="true">·</span>
                       <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                         Lap {selectedCar.lapsCompleted + 1}
                       </span>
@@ -610,9 +642,9 @@ export function PitWallTrackMap({
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-400 pl-5">
                   <span className="truncate">{selectedCar.carName}</span>
-                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
                   <span className="font-mono text-slate-300">{selectedCar.carClass}</span>
-                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
                   <span
                     className={`font-mono ${
                       selectedCar.status === 'alongside' || selectedCar.status === 'slow'
@@ -630,26 +662,26 @@ export function PitWallTrackMap({
               </div>
             ) : (
               <div
-                className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] tabular-nums py-0.5"
+                className="flex min-w-0 flex-1 flex-nowrap items-center gap-x-1.5 overflow-hidden font-mono text-[11px] tabular-nums py-0.5"
                 data-testid="selected-car-minimal-summary"
               >
                 <Crosshair className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
-                <span className="font-semibold text-slate-100 shrink-0">
+                <span className="font-semibold text-slate-100 shrink-0 whitespace-nowrap">
                   {selectedCar.isPlayer ? 'YOU' : `#${selectedCar.carNumber}`}
                 </span>
                 {selectedCar.position !== undefined && (
-                  <span className="text-cyan-300 shrink-0">P{selectedCar.position}</span>
+                  <span className="text-cyan-300 shrink-0 whitespace-nowrap">P{selectedCar.position}</span>
                 )}
-                <span className="text-slate-600 shrink-0" aria-hidden="true">·</span>
-                <span className="min-w-0 truncate text-slate-300">
+                <span className="text-slate-400 shrink-0" aria-hidden="true">·</span>
+                <span className="min-w-0 flex-1 truncate text-slate-300">
                   S{selectedCar.location.sector} · {selectedCar.location.zoneLabel}
                 </span>
-                <span className="text-slate-600 shrink-0" aria-hidden="true">·</span>
+                <span className="text-slate-400 shrink-0" aria-hidden="true">·</span>
                 <span className="text-slate-100 shrink-0 whitespace-nowrap">{selectedCar.speedKmh} km/h</span>
                 {!selectedCar.isPlayer && (
                   <>
-                    <span className="hidden sm:inline text-slate-600 shrink-0" aria-hidden="true">·</span>
-                    <span className="hidden sm:inline text-slate-400 shrink-0">
+                    <span className="hidden sm:inline text-slate-400 shrink-0" aria-hidden="true">·</span>
+                    <span className="hidden sm:inline text-slate-400 shrink-0 whitespace-nowrap">
                       {selectedCar.distanceMeters >= 0 ? '+' : ''}{Math.round(selectedCar.distanceMeters)}m
                     </span>
                   </>
@@ -711,8 +743,8 @@ export function PitWallTrackMap({
                       }`}
                     >
                       <span>{entry.isPlayer ? 'YOU' : `#${entry.carNumber}`}</span>
-                      <span className="text-[10px] text-slate-500">{entry.classShort}</span>
-                      {entry.inPits && <span className="text-[10px] text-amber-300">PIT</span>}
+                      <span className="text-[11px] text-slate-400">{entry.classShort}</span>
+                      {entry.inPits && <span className="text-[11px] text-amber-300">PIT</span>}
                     </button>
                   );
                 })}

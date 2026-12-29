@@ -18,6 +18,8 @@ export const DEFAULT_STANDARD_MAPPING: HardwareInputMapping = {
   gearUpButton: 5, // RB / R1
   gearDownButton: 4, // LB / L1
   pttButton: 0, // A / Cross
+  muteButton: null,
+  overlayButton: null,
   steeringMaxDeg: 270,
 };
 
@@ -39,6 +41,8 @@ export const DEFAULT_WHEEL_MAPPING: HardwareInputMapping = {
   gearUpButton: 4,
   gearDownButton: 5,
   pttButton: 0,
+  muteButton: null,
+  overlayButton: null,
   steeringMaxDeg: 450,
 };
 
@@ -56,6 +60,8 @@ export const EMPTY_HARDWARE_STATE: HardwareInputState = {
   gearUpPressed: false,
   gearDownPressed: false,
   pttPressed: false,
+  mutePressed: false,
+  overlayPressed: false,
   axes: [],
   pressedButtons: [],
 };
@@ -153,6 +159,10 @@ export function readGamepadHardwareState(
     mapping.gearDownButton !== null && Boolean(gamepad.buttons[mapping.gearDownButton]?.pressed);
   const pttPressed =
     mapping.pttButton !== null && Boolean(gamepad.buttons[mapping.pttButton]?.pressed);
+  const mutePressed =
+    mapping.muteButton != null && Boolean(gamepad.buttons[mapping.muteButton]?.pressed);
+  const overlayPressed =
+    mapping.overlayButton != null && Boolean(gamepad.buttons[mapping.overlayButton]?.pressed);
 
   return {
     connected: gamepad.connected,
@@ -168,6 +178,8 @@ export function readGamepadHardwareState(
     gearUpPressed,
     gearDownPressed,
     pttPressed,
+    mutePressed,
+    overlayPressed,
     axes,
     pressedButtons,
   };

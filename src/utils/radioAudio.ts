@@ -1,5 +1,10 @@
 import type { CalloutSeverity, CoachSettings } from '../types/telemetry';
 import { extractAndPublishAiStatus } from './aiStatus';
+import {
+  getEarconProfile,
+  type EarconKind,
+  type RadioChannel,
+} from '../engine/hmiAudio';
 
 let audioCtx: AudioContext | null = null;
 let currentAudioEl: HTMLAudioElement | null = null;
@@ -124,6 +129,8 @@ async function playEncodedAudioBase64(
   options: {
     volume: number;
     playbackRate: number;
+    pan?: number;
+    channel?: RadioChannel;
     signal?: AbortSignal;
     onEnded?: () => void;
   }
@@ -159,8 +166,36 @@ async function playEncodedAudioBase64(
         source.buffer = audioBuffer;
         source.playbackRate.value = options.playbackRate;
         gain.gain.value = options.volume;
-        source.connect(gain);
-        gain.connect(ctx.destination);
+
+        let tail: AudioNode = source;
+        // Subtle intercom bandpass distinguishes Engineer radio from Coach & Spotter
+        if (options.channel === 'engineer' && typeof ctx.createBiquadFilter === 'function') {
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 320;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 3100;
+          tail.connect(hp);
+          hp.connect(lp);
+          tail = lp;
+        } else if (options.channel === 'spotter' && typeof ctx.createBiquadFilter === 'function') {
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 420;
+          tail.connect(hp);
+          tail = hp;
+        }
+
+        tail.connect(gain);
+        if (typeof ctx.createStereoPanner === 'function' && options.pan && Math.abs(options.pan) > 0.02) {
+          const panner = ctx.createStereoPanner();
+          panner.pan.value = Math.max(-1, Math.min(1, options.pan));
+          gain.connect(panner);
+          panner.connect(ctx.destination);
+        } else {
+          gain.connect(ctx.destination);
+        }
         currentBufferSource = source;
 
         return await new Promise<'played' | 'aborted'>((resolve) => {
@@ -432,11 +467,108 @@ export async function speakWithBrowserSynthesis(
   }
 }
 
+export interface SpeakCalloutOptions {
+  pan?: number;
+  channel?: RadioChannel;
+  earcon?: EarconKind;
+  priority?: number;
+}
+
+export function playEarcon(kind: EarconKind, volumeScale = 1, pan = 0): void {
+  try {
+    const ctx = ensureAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const profile = getEarconProfile(kind);
+    const baseTime = ctx.currentTime;
+    const panner =
+      typeof ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.02
+        ? ctx.createStereoPanner()
+        : null;
+    if (panner) {
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      panner.connect(ctx.destination);
+    }
+
+    for (const step of profile.steps) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const startAt = baseTime + step.delayMs / 1000;
+      const dur = step.durationMs / 1000;
+      const peakGain = Math.max(0.01, Math.min(0.25, step.gain * volumeScale));
+      osc.type = step.type;
+      osc.frequency.setValueAtTime(step.freqHz, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(peakGain, startAt + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+      osc.connect(gain);
+      gain.connect(panner ?? ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + dur + 0.015);
+    }
+  } catch {
+    // Ignore audio context errors when autoplay is blocked
+  }
+}
+
+interface QueuedRadioCall {
+  text: string;
+  severity: CalloutSeverity;
+  settings: CoachSettings;
+  preferGemini: boolean;
+  options: SpeakCalloutOptions;
+  queuedAtMs: number;
+}
+
+const deferredRadioQueue: QueuedRadioCall[] = [];
+const MAX_DEFERRED_QUEUE = 4;
+const MAX_DEFERRED_AGE_MS = 14000;
+
+export function clearDeferredRadioQueue(): void {
+  deferredRadioQueue.length = 0;
+}
+
+export function enqueueDeferredRadioCall(
+  text: string,
+  severity: CalloutSeverity,
+  settings: CoachSettings,
+  preferGemini = true,
+  options: SpeakCalloutOptions = {}
+): void {
+  const priority = options.priority ?? 1;
+  deferredRadioQueue.push({
+    text,
+    severity,
+    settings,
+    preferGemini,
+    options: { ...options, priority },
+    queuedAtMs: Date.now(),
+  });
+  deferredRadioQueue.sort(
+    (a, b) => (b.options.priority ?? 1) - (a.options.priority ?? 1) || b.queuedAtMs - a.queuedAtMs
+  );
+  if (deferredRadioQueue.length > MAX_DEFERRED_QUEUE) {
+    deferredRadioQueue.length = MAX_DEFERRED_QUEUE;
+  }
+}
+
+export async function flushDeferredRadioQueue(inBrakingZone: boolean): Promise<boolean> {
+  if (inBrakingZone || deferredRadioQueue.length === 0) return false;
+  const now = Date.now();
+  while (deferredRadioQueue.length > 0 && now - deferredRadioQueue[0].queuedAtMs > MAX_DEFERRED_AGE_MS) {
+    deferredRadioQueue.shift();
+  }
+  const next = deferredRadioQueue.shift();
+  if (!next) return false;
+  const result = await speakCoachCallout(next.text, next.severity, next.settings, next.preferGemini, next.options);
+  return result !== 'muted';
+}
+
 export async function speakCoachCallout(
   text: string,
   severity: CalloutSeverity,
   settings: CoachSettings,
-  preferGemini = true
+  preferGemini = true,
+  spatialOptions: SpeakCalloutOptions = {}
 ): Promise<'gemini-tts' | 'browser-speech' | 'muted'> {
   if (!settings.voiceEnabled) return 'muted';
 
@@ -445,13 +577,25 @@ export async function speakCoachCallout(
   const minAudioGapMs = isDirectMode
     ? Math.max(900, (settings.minSpeakIntervalSec ?? 4) * 450)
     : Math.max(1500, (settings.minSpeakIntervalSec ?? 4) * 650);
-  const canInterrupt = severity === 'urgent' && (settings.urgentInterruptsRadio ?? true);
+  const canInterrupt =
+    (severity === 'urgent' || (spatialOptions.priority ?? 0) >= 4) &&
+    (settings.urgentInterruptsRadio ?? true);
   if (!canInterrupt && now - lastSpokenAt < minAudioGapMs) {
     return 'muted';
   }
   lastSpokenAt = now;
 
-  if (settings.radioSquelchFx) {
+  if (canInterrupt) {
+    stopAllRadioSpeech();
+  }
+
+  if (spatialOptions.earcon) {
+    playEarcon(
+      spatialOptions.earcon,
+      Math.max(0.25, Math.min(1, settings.voiceVolume ?? 0.95)),
+      spatialOptions.pan ?? 0
+    );
+  } else if (settings.radioSquelchFx) {
     playRadioSquelch(severity === 'urgent' ? 'urgent' : 'open');
   }
 
@@ -477,6 +621,8 @@ export async function speakCoachCallout(
           const outcome = await playEncodedAudioBase64(data.audioBase64, data.mimeType || 'audio/wav', {
             volume: Math.max(0.1, Math.min(1, settings.voiceVolume ?? 0.95)),
             playbackRate: isDirectMode ? Math.min(1.3, baseRate + 0.04) : baseRate,
+            pan: spatialOptions.pan,
+            channel: spatialOptions.channel,
             onEnded: () => {
               if (settings.radioSquelchFx) playRadioSquelch('close');
             },

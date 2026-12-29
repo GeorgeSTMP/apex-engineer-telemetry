@@ -153,7 +153,7 @@ export function TopBar({
                   ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 font-semibold'
                   : isVoiceConnecting
                     ? 'border border-amber-400/40 bg-amber-500/15 text-amber-300 font-semibold'
-                    : 'border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07] hover:text-white'
+                    : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               {isVoiceActive ? (

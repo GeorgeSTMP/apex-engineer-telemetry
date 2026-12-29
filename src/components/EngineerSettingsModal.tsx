@@ -156,7 +156,7 @@ export function EngineerSettingsModal({
         </button>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#0F131C]">
-          <div className="overflow-y-auto px-5 py-5 sm:px-8 sm:py-7">
+          <div className="overflow-y-auto px-5 pt-5 pb-10 sm:px-8 sm:pt-7 sm:pb-12">
             {isSimBridge && simBridgeProps ? (
               <SimBridgeView
                 selectedSim={simBridgeProps.selectedSim}

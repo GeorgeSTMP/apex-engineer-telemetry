@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useId, useRef } from 'react';
-import { Activity, Play, Sparkles, Target, Volume2, ZoomIn, Maximize2 } from 'lucide-react';
+import { Activity, Download, Play, Sparkles, Target, Volume2, ZoomIn, Maximize2 } from 'lucide-react';
 import { extractAndPublishAiStatus } from '../utils/aiStatus';
 import type {
   CarProfile,
@@ -28,6 +28,13 @@ import {
   svgRatioToPct,
 } from '../engine/telemetryWorkbook';
 import { interpolateTrackPose } from '../engine/trackMapRadar';
+import {
+  buildLapTelemetryCsv,
+  computeBrakingPhaseScore,
+  computeMiniSectorSegments,
+} from '../engine/hmiAudio';
+import { formatBrakeDeltaMeters, formatBrakeDeltaNote } from '../utils/formatters';
+import { ProTelemetryInsights } from './ProTelemetryInsights';
 
 interface TelemetryLabViewProps {
   simName: string;
@@ -341,6 +348,40 @@ export function TelemetryLabView({
     [track, selectedCorner]
   );
 
+  const miniSectorSegments = useMemo(() => {
+    const frames = activeLap?.frames ?? [];
+    return computeMiniSectorSegments(frames, 24).map((seg) => {
+      const p0 = interpolateTrackPose(track, seg.startPct);
+      const pm = interpolateTrackPose(track, (seg.startPct + seg.endPct) / 2);
+      const p1 = interpolateTrackPose(track, seg.endPct);
+      return {
+        ...seg,
+        pathD: `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} L ${pm.x.toFixed(1)} ${pm.y.toFixed(1)} L ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`,
+      };
+    });
+  }, [activeLap?.frames, track]);
+
+  const selectedBrakingScore = useMemo(
+    () => (selectedComparison ? computeBrakingPhaseScore(selectedComparison) : null),
+    [selectedComparison]
+  );
+
+  const handleExportCsv = () => {
+    const frames = activeLap?.frames ?? [];
+    if (frames.length === 0) return;
+    const label = `${track.id}-lap-${activeLap.lapNumber}`;
+    const csv = buildLapTelemetryCsv(frames, label);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `apex-telemetry-${label}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   // Rolling real-time SVG paths + live track/corner sync
   const liveSpeedPath = useMemo(() => {
     if (liveSeries.points.length === 0) return '';
@@ -528,6 +569,17 @@ export function TelemetryLabView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={!activeLap?.frames || activeLap.frames.length === 0}
+              data-testid="export-lap-csv-btn"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              <span>Export CSV</span>
+            </button>
+
             {/* A/B Baseline Comparison Switcher */}
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
               <span>Compare vs</span>
@@ -680,7 +732,7 @@ export function TelemetryLabView({
                   <div className="mt-0.5 font-mono text-base font-bold text-cyan-300 tabular-nums">
                     {Math.round(liveFrame.speedKmh)} <span className="text-xs font-normal text-slate-400">km/h</span>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  <div className="font-mono text-[11px] text-slate-400 tabular-nums">
                     G{liveFrame.gear === 0 ? 'N' : liveFrame.gear} · {Math.round(liveFrame.rpm)} RPM
                   </div>
                 </div>
@@ -696,7 +748,7 @@ export function TelemetryLabView({
                   >
                     {formatDelta(liveFrame.deltaSec)}
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  <div className="font-mono text-[11px] text-slate-400 tabular-nums">
                     Lap {liveFrame.lapNumber} · {(liveFrame.lapDistPct * 100).toFixed(0)}%
                   </div>
                 </div>
@@ -705,10 +757,10 @@ export function TelemetryLabView({
                   <div className="text-[11px] font-medium text-slate-400">Pedals / Steer</div>
                   <div className="mt-0.5 font-mono text-base font-bold text-slate-100 tabular-nums">
                     <span className="text-emerald-400">{Math.round(liveFrame.throttle * 100)}%</span>
-                    <span className="mx-1 text-slate-600">/</span>
+                    <span className="mx-1 text-slate-400">/</span>
                     <span className="text-rose-400">{Math.round(liveFrame.brake * 100)}%</span>
                   </div>
-                  <div className="font-mono text-[10px] text-violet-300 tabular-nums">
+                  <div className="font-mono text-[11px] text-violet-300 tabular-nums">
                     Steer {(liveFrame.steeringRad * 57.2958).toFixed(0)}°
                   </div>
                 </div>
@@ -719,12 +771,12 @@ export function TelemetryLabView({
                     <span className={liveFrame.frontWheelSlip > 0.35 ? 'text-amber-400' : 'text-slate-100'}>
                       {Math.round(liveFrame.frontWheelSlip * 100)}%
                     </span>
-                    <span className="mx-1 text-slate-600">/</span>
+                    <span className="mx-1 text-slate-400">/</span>
                     <span className={liveFrame.rearWheelSlip > 0.35 ? 'text-rose-400' : 'text-slate-100'}>
                       {Math.round(liveFrame.rearWheelSlip * 100)}%
                     </span>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400">
+                  <div className="font-mono text-[11px] text-slate-400">
                     <span className={liveFrame.absActive ? 'font-semibold text-amber-400' : ''}>
                       ABS {liveFrame.absActive ? 'ON' : 'OFF'}
                     </span>
@@ -738,9 +790,9 @@ export function TelemetryLabView({
                 <div className="px-3.5 py-2.5">
                   <div className="text-[11px] font-medium text-slate-400">G-Force (Lat / Lon)</div>
                   <div className="mt-0.5 whitespace-nowrap font-mono text-sm font-bold text-slate-100 tabular-nums sm:text-base">
-                    {liveFrame.latG.toFixed(2)} <span className="text-slate-600">/</span> {liveFrame.longG.toFixed(2)}G
+                    {liveFrame.latG.toFixed(2)} <span className="text-slate-400">/</span> {liveFrame.longG.toFixed(2)}G
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  <div className="font-mono text-[11px] text-slate-400 tabular-nums">
                     Peak {liveSeries.peakLatG.toFixed(2)}G lat
                   </div>
                 </div>
@@ -754,7 +806,7 @@ export function TelemetryLabView({
                   >
                     {liveSeries.pedalOverlapPct.toFixed(1)}%
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  <div className="font-mono text-[11px] text-slate-400 tabular-nums">
                     Avg {liveSeries.avgSpeedKmh} · Pk {liveSeries.peakSpeedKmh} km/h
                   </div>
                 </div>
@@ -1216,58 +1268,48 @@ export function TelemetryLabView({
           </div>
         </div>
 
-        {/* Clickable Top 3 Priority Corner Drills (click zooms trace straight into corner) */}
+        {/* Compact 1-line Priority Corner Drills (click zooms trace straight into corner) */}
         {skillMetrics.topLossDrills.length > 0 && (
-          <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-1.5 font-medium text-slate-300">
-                <Target className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span>Top 3 Priority Corner Drills (Click to zoom corner trace)</span>
-              </div>
-              <span className="text-[11px] text-slate-500">Ranked by time lost</span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-              {skillMetrics.topLossDrills.map((drill, idx) => {
-                const isSelected = drill.cornerId === selectedCorner?.id;
-                return (
-                  <button
-                    key={drill.cornerId}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCornerId(drill.cornerId);
-                      setTraceScope('corner');
-                    }}
-                    className={`rounded-lg px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-cyan-500/10 ring-1 ring-inset ring-cyan-400/50'
-                        : 'bg-[#0A0E16] hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-xs font-semibold text-slate-100 truncate">
-                        #{idx + 1} · T{drill.cornerNumber} {drill.cornerName}
-                      </span>
-                      <span className="font-mono text-xs font-semibold text-amber-400 tabular-nums shrink-0">
-                        +{drill.timeLostSec.toFixed(2)}s
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-                      {drill.actionDrill}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-400 shrink-0">
+              <Target className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              <span>Focus</span>
+            </span>
+            {skillMetrics.topLossDrills.map((drill, idx) => {
+              const isSelected = drill.cornerId === selectedCorner?.id;
+              return (
+                <button
+                  key={drill.cornerId}
+                  type="button"
+                  title={drill.actionDrill}
+                  onClick={() => {
+                    setSelectedCornerId(drill.cornerId);
+                    setTraceScope('corner');
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-cyan-500/15 text-cyan-200 font-medium'
+                      : 'bg-white/[0.03] text-slate-300 hover:bg-white/[0.07] hover:text-white'
+                  }`}
+                >
+                  <span className="text-slate-500">#{idx + 1}</span>
+                  <span>T{drill.cornerNumber} {drill.cornerName}</span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
+                    +{drill.timeLostSec.toFixed(2)}s
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
 
         {/* Corner Selector (Wraps cleanly with zero horizontal clipping) */}
-        <div className="mt-4 flex flex-wrap items-start gap-2">
-          <span className="pt-1.5 text-[11px] font-medium text-slate-400 shrink-0">
+        <div className="mt-4 flex items-center gap-2">
+          <span className="text-[11px] font-medium text-slate-400 shrink-0">
             Corners
           </span>
           <div
-            className="flex flex-1 flex-wrap items-center gap-1.5"
+            className="flex flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1"
             role="tablist"
             aria-label="Circuit corners"
           >
@@ -1280,7 +1322,7 @@ export function TelemetryLabView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedCornerId(corner.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-cyan-500/15 text-cyan-200'
                       : 'bg-white/[0.03] text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
@@ -1577,6 +1619,28 @@ export function TelemetryLabView({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
+                {miniSectorSegments.map((seg) => {
+                  const stroke =
+                    seg.status === 'faster'
+                      ? '#34D399'
+                      : seg.status === 'big_loss'
+                        ? '#F43F5E'
+                        : seg.status === 'slower'
+                          ? '#F59E0B'
+                          : '#475569';
+                  return (
+                    <path
+                      key={seg.index}
+                      d={seg.pathD}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={5.5}
+                      strokeOpacity={seg.status === 'neutral' ? 0.35 : 0.9}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })}
                 {selectedCornerPose && (
                   <circle
                     cx={selectedCornerPose.x}
@@ -1604,6 +1668,20 @@ export function TelemetryLabView({
                   strokeWidth={2}
                 />
               </svg>
+              <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400" data-testid="mini-sector-legend">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-2.5 rounded-full bg-emerald-400" />
+                  <span>Fast</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-2.5 rounded-full bg-amber-400" />
+                  <span>Slow</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-2.5 rounded-full bg-rose-500" />
+                  <span>Loss</span>
+                </span>
+              </div>
             </div>
 
             <div className="md:col-span-4">
@@ -1628,12 +1706,10 @@ export function TelemetryLabView({
                     selectedComparison.brakingDeltaMeters > 5 ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {selectedComparison.brakingDeltaMeters >= 0
-                    ? `+${selectedComparison.brakingDeltaMeters}m`
-                    : `${selectedComparison.brakingDeltaMeters}m`}
+                  {formatBrakeDeltaMeters(selectedComparison.brakingDeltaMeters)}
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  {selectedComparison.brakingDeltaMeters > 0 ? 'Later than ref' : 'Earlier than ref'}
+                <div className="text-[11px] text-slate-400">
+                  {formatBrakeDeltaNote(selectedComparison.brakingDeltaMeters)}
                 </div>
               </div>
               <div className="py-2 pl-3 sm:border-t-0">
@@ -1669,8 +1745,72 @@ export function TelemetryLabView({
                 <div className="text-[11px] text-slate-500">Target gear {selectedCorner.targetGear}</div>
               </div>
             </div>
+
+            {selectedBrakingScore && (
+              <div
+                className="border-t border-white/[0.07] pt-3 md:col-span-12"
+                data-testid="braking-phase-scorecard"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-200">Braking-Phase Scorecard</span>
+                  <span className="text-[11px] text-slate-400">
+                    {selectedBrakingScore.headline}{' '}
+                    <span className="font-mono font-semibold text-cyan-300">
+                      ({selectedBrakingScore.overallPct}/100)
+                    </span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {[
+                    { label: 'Initial Hit', score: selectedBrakingScore.initialHitPct },
+                    { label: 'Trail Decay', score: selectedBrakingScore.trailDecayPct },
+                    { label: 'Release Smooth', score: selectedBrakingScore.releaseSmoothPct },
+                  ].map((item) => {
+                    const barColor =
+                      item.score >= 82
+                        ? 'bg-emerald-400'
+                        : item.score >= 65
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400';
+                    return (
+                      <div key={item.label}>
+                        <div className="mb-1 flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400">{item.label}</span>
+                          <span className="font-mono font-semibold tabular-nums text-slate-200">
+                            {item.score}%
+                          </span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                          <div
+                            className={`h-full rounded-full ${barColor} transition-all duration-150`}
+                            style={{ width: `${item.score}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
+        <div className="mt-4 border-t border-white/[0.07] pt-4">
+          <details className="group" data-testid="pro-math-channels-details">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-slate-300 hover:text-white">
+              <span>Pro Math Channels (Understeer / Oversteer · Steering Histogram · Fuel Pace)</span>
+              <span className="font-mono text-[11px] text-cyan-300 group-open:hidden">Show</span>
+              <span className="font-mono text-[11px] text-slate-400 hidden group-open:inline">Hide</span>
+            </summary>
+            <div className="mt-3">
+              <ProTelemetryInsights
+                frames={activeLap.frames}
+                recordedLaps={sessionLaps}
+                fuelBurnPerLapL={car.carClass === 'Hypercar' ? 3.8 : 2.9}
+                carClass={car.carClass}
+              />
+            </div>
+          </details>
+        </div>
           </>
         )}
       </section>
@@ -1771,7 +1911,7 @@ export function TelemetryLabView({
                         row.brakingDeltaMeters > 6 ? 'text-rose-400' : 'text-slate-300'
                       }`}
                     >
-                      {row.brakingDeltaMeters >= 0 ? `+${row.brakingDeltaMeters}m` : `${row.brakingDeltaMeters}m`}
+                      {formatBrakeDeltaMeters(row.brakingDeltaMeters)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-300">
                       {row.entrySpeedDeltaKmh >= 0 ? `+${row.entrySpeedDeltaKmh}` : row.entrySpeedDeltaKmh}

@@ -131,6 +131,7 @@ export function SimBridgeView({
   const [linkCheckStatus, setLinkCheckStatus] = useState<string | null>(null);
   const [isCheckingLink, setIsCheckingLink] = useState(false);
   const [bindTarget, setBindTarget] = useState<BindTarget>(null);
+  const [buttonBindTarget, setButtonBindTarget] = useState<'ptt' | 'mute' | 'overlay' | null>(null);
   const [manualBrake, setManualBrake] = useState<number>(0);
   const [manualOverrideActive, setManualOverrideActive] = useState(false);
   const [faultLabOpen, setFaultLabOpen] = useState(false);
@@ -251,6 +252,22 @@ export function SimBridgeView({
       baselineAxesRef.current = [];
     }
   }, [bindTarget, hardwareState, onUpdateHardwareMapping]);
+
+  useEffect(() => {
+    if (!buttonBindTarget || !hardwareState.connected || hardwareState.sourceKind !== 'gamepad') {
+      return;
+    }
+    if (hardwareState.pressedButtons.length === 0) return;
+    const btnIdx = hardwareState.pressedButtons[0];
+    if (buttonBindTarget === 'ptt') {
+      onUpdateHardwareMapping({ pttButton: btnIdx });
+    } else if (buttonBindTarget === 'mute') {
+      onUpdateHardwareMapping({ muteButton: btnIdx });
+    } else if (buttonBindTarget === 'overlay') {
+      onUpdateHardwareMapping({ overlayButton: btnIdx });
+    }
+    setButtonBindTarget(null);
+  }, [buttonBindTarget, hardwareState, onUpdateHardwareMapping]);
 
   const startAxisBind = (target: BindTarget) => {
     if (bindTarget === target) {
@@ -561,8 +578,8 @@ export function SimBridgeView({
               </p>
             )}
 
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              Windows tip: If Windows Defender or Firewall prompts when launching <span className="font-mono text-slate-400">ApexEngineer.exe</span>, allow Private Networks so local UDP (:5606) and LMU REST telemetry connect cleanly.
+            <p className="text-[11px] text-slate-500">
+              Allow Private Networks if Windows Firewall prompts on launch.
             </p>
           </div>
 
@@ -761,6 +778,109 @@ export function SimBridgeView({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Wheel & Radio Buttons */}
+          <div
+            className="space-y-2 border-t border-white/[0.06] pt-5"
+            data-testid="wheel-radio-button-bindings"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-100">Wheel &amp; Radio Buttons</h3>
+              {buttonBindTarget && (
+                <span className="text-xs font-medium text-amber-300">
+                  Press button for {buttonBindTarget.toUpperCase()}…
+                </span>
+              )}
+            </div>
+            <div className="divide-y divide-white/[0.05] border-t border-white/[0.06]">
+              {(() => {
+                const usedCounts = new Map<number, string[]>();
+                const trackBtn = (btn: number | null | undefined, name: string) => {
+                  if (btn === null || btn === undefined) return;
+                  const list = usedCounts.get(btn) ?? [];
+                  list.push(name);
+                  usedCounts.set(btn, list);
+                };
+                trackBtn(hardwareMapping.throttleButton, 'Throttle');
+                trackBtn(hardwareMapping.brakeButton, 'Brake');
+                trackBtn(hardwareMapping.clutchButton, 'Clutch');
+                trackBtn(hardwareMapping.pttButton, 'PTT / Voice');
+                trackBtn(hardwareMapping.muteButton, 'Mute Radio');
+                trackBtn(hardwareMapping.overlayButton, 'Focus Overlay');
+
+                return (
+                  [
+                    {
+                      id: 'ptt' as const,
+                      label: 'PTT / Voice',
+                      current: hardwareMapping.pttButton ?? null,
+                      clear: () => onUpdateHardwareMapping({ pttButton: null }),
+                    },
+                    {
+                      id: 'mute' as const,
+                      label: 'Mute Radio',
+                      current: hardwareMapping.muteButton ?? null,
+                      clear: () => onUpdateHardwareMapping({ muteButton: null }),
+                    },
+                    {
+                      id: 'overlay' as const,
+                      label: 'Focus Overlay',
+                      current: hardwareMapping.overlayButton ?? null,
+                      clear: () => onUpdateHardwareMapping({ overlayButton: null }),
+                    },
+                  ]
+                ).map((row) => {
+                  const conflicts =
+                    row.current !== null
+                      ? (usedCounts.get(row.current) ?? []).filter((n) => n !== row.label)
+                      : [];
+                  return (
+                    <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-24 font-medium text-slate-200">{row.label}</span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {row.current !== null ? `Btn ${row.current}` : 'Unbound'}
+                        </span>
+                        {conflicts.length > 0 && (
+                          <span
+                            data-testid={`wheel-conflict-${row.id}`}
+                            className="text-[11px] font-medium text-amber-300"
+                          >
+                            Also {conflicts.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {row.current !== null && (
+                          <button
+                            type="button"
+                            onClick={row.clear}
+                            className="h-7 rounded-md bg-white/[0.03] px-2.5 text-[11px] font-medium text-slate-400 hover:bg-white/[0.07] hover:text-slate-200 cursor-pointer transition-colors"
+                          >
+                            Clear
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`bind-wheel-${row.id}`}
+                          onClick={() =>
+                            setButtonBindTarget((prev) => (prev === row.id ? null : row.id))
+                          }
+                          className={`h-7 rounded-md px-2.5 font-mono text-[11px] font-medium transition-colors cursor-pointer ${
+                            buttonBindTarget === row.id
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]'
+                          }`}
+                        >
+                          {buttonBindTarget === row.id ? 'Listening…' : 'Bind'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
             </div>
           </div>
         </section>

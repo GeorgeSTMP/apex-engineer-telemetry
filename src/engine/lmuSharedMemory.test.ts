@@ -202,7 +202,7 @@ test('parseLmuObjectOutBuffer extracts full LMU native pedals, tires, brakes, sl
   assert.equal(f.playerPosition, 4);
   assert.equal(f.fieldSize, 1);
   assert.equal(f.telemetrySource, 'shared-memory');
-  assert.deepEqual(f.sensorCaps, { pedals: true, tires: true, brakes: true, rpmGear: true });
+  assert.deepEqual(f.sensorCaps, { pedals: true, tires: true, brakes: true, rpmGear: true, tireIco: true });
 });
 
 test('parseLmuObjectOutBuffer detects stopped car hazards ahead and off-track wheels', () => {

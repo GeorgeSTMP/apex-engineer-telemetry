@@ -1,5 +1,17 @@
 import { useMemo, useState } from 'react';
-import { PhoneCall, PhoneOff, Send, Volume2, VolumeX, ArrowLeft, Minimize2, Maximize2 } from 'lucide-react';
+import {
+  PhoneCall,
+  PhoneOff,
+  Send,
+  Volume2,
+  VolumeX,
+  ArrowLeft,
+  Minimize2,
+  Maximize2,
+  Check,
+  PictureInPicture2,
+  AlertTriangle,
+} from 'lucide-react';
 import type {
   CarProfile,
   CoachCallout,
@@ -12,7 +24,9 @@ import type {
 } from '../types/telemetry';
 import { interpolateTrackPoint } from '../data/circuitsAndCars';
 import { formatCornerLabel, formatDelta } from '../engine/coachRules';
+import { computeShiftLights } from '../engine/hmiAudio';
 import { buildGlanceableCue, getDeltaGlowState, getSpotterBarState } from '../engine/uxGuidance';
+import { playEarcon } from '../utils/radioAudio';
 import type { LiveVoiceStatus, LiveVoiceTurnPhase } from '../utils/liveVoiceClient';
 
 export interface LivePedalTraceSample {
@@ -42,6 +56,10 @@ interface CockpitHudViewProps {
   onUpdateSettings: (patch: Partial<CoachSettings>) => void;
   onAskEngineer: (question: string) => Promise<void>;
   onOpenPitWall: () => void;
+  isChromelessOverlay?: boolean;
+  onToggleChromelessOverlay?: () => void;
+  pitCallConfirmed?: boolean;
+  onConfirmPitCall?: () => void;
 }
 
 export function CockpitHudView({
@@ -64,12 +82,17 @@ export function CockpitHudView({
   onUpdateSettings,
   onAskEngineer,
   onOpenPitWall,
+  isChromelessOverlay = false,
+  onToggleChromelessOverlay,
+  pitCallConfirmed = false,
+  onConfirmPitCall,
 }: CockpitHudViewProps) {
   const [questionInput, setQuestionInput] = useState('');
-  const [hudScale, setHudScale] = useState<'90' | '100' | '115'>(() => {
+  const [hudScale, setHudScale] = useState<'90' | '100' | '105'>(() => {
     try {
       const saved = window.localStorage.getItem('apexEngineer.hudScale.v1');
-      if (saved === '90' || saved === '100' || saved === '115') return saved;
+      if (saved === '115') return '105';
+      if (saved === '90' || saved === '100' || saved === '105') return saved;
     } catch {
       // ignore storage errors
     }
@@ -85,7 +108,7 @@ export function CockpitHudView({
     return '100';
   });
 
-  const handleSetScale = (next: '90' | '100' | '115') => {
+  const handleSetScale = (next: '90' | '100' | '105') => {
     setHudScale(next);
     try {
       window.localStorage.setItem('apexEngineer.hudScale.v1', next);
@@ -124,12 +147,23 @@ export function CockpitHudView({
   };
 
   const isInGarageNow = Boolean(
-    (simStatus?.gameRunning || externalStreamActive) &&
+    (settings.autoPitModeEnabled ?? true) &&
+      (simStatus?.gameRunning || externalStreamActive) &&
       (simStatus?.connectionState === 'in_pit' || (externalStreamActive && frame.inPitOrGarage))
   );
 
   const carPoint = interpolateTrackPoint(track, frame.lapDistPct);
   const rpmPct = Math.min(100, Math.round((frame.rpm / Math.max(1, frame.maxRpm)) * 100));
+  const shiftLights = useMemo(
+    () =>
+      computeShiftLights(
+        frame.rpm,
+        frame.maxRpm,
+        Boolean(isInGarageNow && frame.speedKmh >= 5 && frame.speedKmh <= 72)
+      ),
+    [frame.rpm, frame.maxRpm, isInGarageNow, frame.speedKmh]
+  );
+  const pitOverspeed = Boolean(isInGarageNow && frame.speedKmh > 62);
   const latestCallout = callouts[0];
 
   const pedalPaths = useMemo(() => {
@@ -180,13 +214,17 @@ export function CockpitHudView({
   const deltaGlow = getDeltaGlowState(frame.deltaSec);
   const spotter = getSpotterBarState(frame);
   const scaleClass =
-    hudScale === '115'
-      ? 'origin-top scale-[1.04]'
+    hudScale === '105'
+      ? 'origin-top scale-[1.05]'
       : hudScale === '90'
-        ? 'origin-top scale-[0.95]'
+        ? 'origin-top scale-[0.90]'
         : '';
   const opacityClass =
-    hudOpacity === '65' ? 'opacity-70' : hudOpacity === '85' ? 'opacity-85' : 'opacity-100';
+    hudOpacity === '65'
+      ? 'opacity-[0.65]'
+      : hudOpacity === '85'
+        ? 'opacity-[0.85]'
+        : 'opacity-100';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,15 +242,17 @@ export function CockpitHudView({
       {/* Flat Top Status Strip */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={onOpenPitWall}
-            data-testid="cockpit-back-pitwall-btn"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-300 hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Pit Wall</span>
-          </button>
+          {isChromelessOverlay && (
+            <button
+              type="button"
+              onClick={onOpenPitWall}
+              data-testid="cockpit-back-pitwall-btn"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-300 hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Pit Wall</span>
+            </button>
+          )}
           <div className="min-w-0">
             <div className="truncate font-display text-base font-semibold text-slate-100">
               {focusHeading}
@@ -246,7 +286,7 @@ export function CockpitHudView({
               <div>
                 <span className="text-slate-500">Fuel </span>
                 <span className="font-semibold text-slate-100">
-                  {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)}L)
+                  {frame.fuelLiters.toFixed(1)}L ({pitStrategy.lapsOfFuelLeft.toFixed(1)} laps)
                 </span>
               </div>
               {car.carClass === 'Hypercar' && typeof frame.virtualEnergyPct === 'number' && (
@@ -262,21 +302,49 @@ export function CockpitHudView({
                 </div>
               )}
               <div>
-                <span className="text-slate-500">Box </span>
+                <span className="text-slate-500">
+                  {pitStrategy.crashAlertActive || pitStrategy.pitNeededThisRace ? 'Box ' : 'Plan '}
+                </span>
                 <span
                   data-testid="cockpit-box-call"
                   className={
                     pitStrategy.crashAlertActive
                       ? 'font-bold text-rose-400'
-                      : 'font-semibold text-cyan-300'
+                      : pitStrategy.pitNeededThisRace
+                        ? 'font-semibold text-cyan-300'
+                        : 'font-semibold text-emerald-400'
                   }
                 >
-                  {pitStrategy.crashAlertActive ? 'BOX NOW' : `L${pitStrategy.recommendedPitLap}`}
+                  {pitStrategy.crashAlertActive
+                    ? 'BOX NOW'
+                    : pitStrategy.pitNeededThisRace
+                      ? `L${pitStrategy.recommendedPitLap}`
+                      : `No Stop · L${pitStrategy.raceLengthLaps}`}
                 </span>
               </div>
-              <div data-testid="cockpit-pit-tire-call">
-                <span className="text-slate-500">MFD </span>
-                <span className="font-semibold text-cyan-300">{pitStrategy.pitTireCallHeadline}</span>
+              <div data-testid="cockpit-pit-tire-call" className="flex items-center gap-2">
+                <span>
+                  <span className="text-slate-500">MFD </span>
+                  <span className="font-semibold text-cyan-300">{pitStrategy.pitTireCallHeadline}</span>
+                </span>
+                {onConfirmPitCall && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!pitCallConfirmed) playEarcon('pit_confirm', 0.9);
+                      onConfirmPitCall();
+                    }}
+                    data-testid="hud-pit-confirm-btn"
+                    className={`inline-flex h-6 items-center gap-1 rounded border px-2 font-sans text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      pitCallConfirmed
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                        : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+                    }`}
+                  >
+                    {pitCallConfirmed && <Check className="h-3 w-3" aria-hidden="true" />}
+                    <span>{pitCallConfirmed ? 'COPY · CONFIRMED' : 'COPY'}</span>
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -309,8 +377,81 @@ export function CockpitHudView({
             {hudMinimal ? <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />}
             <span>{hudMinimal ? 'Full HUD' : 'Overlay'}</span>
           </button>
+          {onToggleChromelessOverlay && (
+            <button
+              type="button"
+              onClick={onToggleChromelessOverlay}
+              aria-pressed={isChromelessOverlay}
+              data-testid="hud-popout-toggle"
+              className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 font-sans text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                isChromelessOverlay
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                  : 'border-white/[0.1] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
+              }`}
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isChromelessOverlay ? 'Exit Focus' : 'Focus'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Automatic Pit Mode Context Strip (when inside pit lane / garage) */}
+      {isInGarageNow && (
+        <section
+          data-testid="hud-pit-mode-panel"
+          className={`rounded-xl border p-4 ${
+            pitOverspeed
+              ? 'border-rose-500/60 bg-rose-500/12'
+              : 'border-amber-400/40 bg-amber-500/[0.07]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 font-mono text-xs font-bold tracking-wider ${
+                  pitOverspeed ? 'bg-rose-500 text-slate-950' : 'bg-amber-400 text-slate-950'
+                }`}
+              >
+                {pitOverspeed && <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span>{pitOverspeed ? 'SLOW DOWN · PIT SPEED' : 'PIT LIMITER · 60 KM/H'}</span>
+              </div>
+              <span className="font-mono text-lg font-bold tabular-nums text-slate-100">
+                {Math.round(frame.speedKmh)} <span className="text-xs font-normal text-slate-400">km/h</span>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums">
+              <span>
+                <span className="text-slate-400">Fuel </span>
+                <span className="font-semibold text-slate-100">
+                  +{Math.round(pitStrategy.fuelToAddLiters)}L
+                </span>
+              </span>
+              {car.carClass === 'Hypercar' && (
+                <span>
+                  <span className="text-slate-400">VE </span>
+                  <span className="font-semibold text-cyan-300">100%</span>
+                </span>
+              )}
+              <span>
+                <span className="text-slate-400">Tires </span>
+                <span className="font-semibold text-amber-200">{pitStrategy.pitTireCallHeadline}</span>
+              </span>
+              <span>
+                <span className="text-slate-400">Repairs </span>
+                <span className="font-semibold text-slate-100">
+                  {pitStrategy.crashAlertActive ? 'ON (Damage)' : 'OFF'}
+                </span>
+              </span>
+            </div>
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-white/[0.08] pt-2 text-[11px] text-slate-300">
+            <span>1. Confirm MFD fuel & tire set</span>
+            <span>2. Hold 58–60 km/h on entry line</span>
+            <span>3. Release limiter cleanly at pit exit cone</span>
+          </div>
+        </section>
+      )}
 
       {/* Side Spotter Alert Strip (appears only when alongside or closing fast) */}
       {spotter.headline && (
@@ -365,6 +506,34 @@ export function CockpitHudView({
                 : 'border-white/[0.06]'
           }`}
         >
+          {/* 12-LED GT3 / Hypercar Shift Lights Bar */}
+          <div
+            className="mb-3 flex items-center gap-1.5"
+            aria-label="Shift lights"
+            data-testid="hud-shift-lights"
+          >
+            {shiftLights.leds.map((led) => {
+              const litClass =
+                shiftLights.isShiftFlash
+                  ? 'bg-cyan-300 shadow-[0_0_10px_rgba(103,232,249,0.9)] animate-pulse'
+                  : led.zone === 'green'
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                    : led.zone === 'amber'
+                      ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]'
+                      : led.zone === 'red'
+                        ? 'bg-rose-500 shadow-[0_0_9px_rgba(244,63,94,0.85)]'
+                        : 'bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.9)]';
+              return (
+                <div
+                  key={led.index}
+                  className={`h-2.5 flex-1 rounded-sm transition-colors duration-75 ${
+                    led.lit ? litClass : 'bg-white/[0.07]'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
           {/* 0.2s Peripheral Delta Bar */}
           <div className="mb-5" aria-label="Peripheral delta indicator" data-testid="hud-delta-bar">
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
@@ -382,7 +551,7 @@ export function CockpitHudView({
                 />
               )}
             </div>
-            <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500">
+            <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-400">
               <span>Faster</span>
               <span>Target</span>
               <span>Slower</span>
@@ -677,52 +846,58 @@ export function CockpitHudView({
         )}
       </div>
 
-      {/* Quiet Flat Rig Hotkeys + Second-Monitor Overlay Controls */}
-      <div
+      {/* Collapsible Rig Hotkeys + Second-Monitor Overlay Controls */}
+      <details
         data-testid="cockpit-hotkeys-bar"
-        className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3.5 text-xs text-slate-500"
+        className="group border-t border-white/[0.06] pt-3 text-xs text-slate-500"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
-          <span className="font-sans font-medium text-slate-400">Shortcuts</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">P</kbd> Pit Wall</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">T</kbd> Telemetry</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">V</kbd> Voice</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">M</kbd> Mute</span>
-          <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">R</kbd> Pit</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px]" data-testid="hud-overlay-controls">
-          <div className="flex items-center gap-1">
-            <span className="text-slate-500">Scale</span>
-            {(['90', '100', '115'] as const).map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => handleSetScale(val)}
-                className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
-                  hudScale === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
-                }`}
-              >
-                {val}%
-              </button>
-            ))}
+        <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-400 hover:text-slate-200 select-none [&::-webkit-details-marker]:hidden">
+          <span>Controls · Shortcuts, Scale ({hudScale}%) &amp; Opacity ({hudOpacity}%)</span>
+          <span className="group-open:hidden">Show</span>
+          <span className="hidden group-open:inline">Hide</span>
+        </summary>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">P</kbd> Pit Wall</span>
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">T</kbd> Telemetry</span>
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">V</kbd> Voice</span>
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">M</kbd> Mute</span>
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">R</kbd> Pit</span>
           </div>
-          <div className="flex items-center gap-1">
-            <span className="text-slate-500">Opacity</span>
-            {(['65', '85', '100'] as const).map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => handleSetOpacity(val)}
-                className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
-                  hudOpacity === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
-                }`}
-              >
-                {val}%
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-3 text-[11px]" data-testid="hud-overlay-controls">
+            <div className="flex items-center gap-1">
+              <span className="text-slate-500">Scale</span>
+              {(['90', '100', '105'] as const).map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => handleSetScale(val)}
+                  className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
+                    hudScale === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
+                  }`}
+                >
+                  {val}%
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-slate-500">Opacity</span>
+              {(['65', '85', '100'] as const).map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => handleSetOpacity(val)}
+                  className={`rounded px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
+                    hudOpacity === val ? 'bg-white/[0.12] text-slate-100' : 'text-slate-500 hover:text-slate-200'
+                  }`}
+                >
+                  {val}%
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      </details>
     </div>
   );
 }

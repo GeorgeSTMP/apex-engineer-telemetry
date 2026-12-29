@@ -16,6 +16,7 @@ import type {
 } from '../types/telemetry';
 import { evaluateRacecraft } from './racecraft';
 import { isHighWorkloadTraffic } from './uxGuidance';
+import { isBrakingOrApexZone } from './hmiAudio';
 
 export interface CooldownMap {
   hazard: number;
@@ -196,6 +197,8 @@ export function evaluateLiveTelemetry(
   const sectorFallback = `Sector ${frame.lapDistPct < 0.33 ? 1 : frame.lapDistPct < 0.66 ? 2 : 3}`;
   const cornerLabel = formatCornerLabel(activeCorner, 'en', sectorFallback);
   const suppressNonUrgentForTraffic = isHighWorkloadTraffic(frame, track, car);
+  const suppressNonUrgentForBraking = isBrakingOrApexZone(frame, track, car);
+  const suppressRoutineRadio = suppressNonUrgentForTraffic || suppressNonUrgentForBraking;
 
   const shortTurn = (corner: CornerDefinition | null | undefined, fallback = 'Ahead') =>
     corner ? `Turn ${corner.number}` : fallback;
@@ -689,6 +692,7 @@ export function evaluateLiveTelemetry(
     : true;
 
   if (
+    !suppressRoutineRadio &&
     settings.pitWindowCountdownEnabled &&
     activeSessionType !== 'practice' &&
     activeSessionType !== 'qualifying' &&
@@ -737,8 +741,8 @@ export function evaluateLiveTelemetry(
     };
   }
 
-  // 5c. Brake disc overheating alert (independent channel from dial coaching)
-  if (hasBrakeSensors && (settings.brakeTempAlertsEnabled ?? true)) {
+  // 5c. Brake disc overheating alert (deferred during heavy braking / apex workload)
+  if (!suppressRoutineRadio && hasBrakeSensors && (settings.brakeTempAlertsEnabled ?? true)) {
     const frontMaxBrake = Math.max(frame.brakeTempC.fl, frame.brakeTempC.fr);
     const rearMaxBrake = Math.max(frame.brakeTempC.rl, frame.brakeTempC.rr);
     const maxBrakeTemp = Math.max(frontMaxBrake, rearMaxBrake);
@@ -760,8 +764,8 @@ export function evaluateLiveTelemetry(
     }
   }
 
-  // 5d. Pro electronics & brake migration dial calls (bias / TC map)
-  if (settings.electronicsCheckEnabled) {
+  // 5d. Pro electronics & brake migration dial calls (bias / TC map — deferred in braking/apex zones)
+  if (!suppressRoutineRadio && settings.electronicsCheckEnabled) {
     const frontMaxBrake = Math.max(frame.brakeTempC.fl, frame.brakeTempC.fr);
     const rearMaxBrake = Math.max(frame.brakeTempC.rl, frame.brakeTempC.rr);
     if (
@@ -794,7 +798,7 @@ export function evaluateLiveTelemetry(
 
   // 6. Tire temperature window (cold, overheated, wear check-in always fire when tireAlertsEnabled is ON;
   //    optional informational optimal-window updates obey verbosity !== 'minimal')
-  if (allowTires) {
+  if (!suppressRoutineRadio && allowTires) {
     const [optMin, optMax] = car?.optimalTireTempRange ?? [75, 95];
     const temps = [
       frame.tireTempC.fl,
@@ -979,6 +983,7 @@ export function evaluateLiveTelemetry(
 
   // 6d. Tire Pressure PSI drift / puncture warning (independent channel & never blocked by verbosity/focusMode)
   if (
+    !suppressRoutineRadio &&
     hasTireSensors &&
     (settings.tirePressureAlertsEnabled ?? true) &&
     canFire('tires', 18000, false, 'tire_psi')
@@ -1030,6 +1035,7 @@ export function evaluateLiveTelemetry(
 
   // 6e. New lap pace & delta debrief when crossing Start/Finish
   if (
+    !suppressRoutineRadio &&
     (settings.lapPaceAlertsEnabled ?? true) &&
     prevFrame &&
     frame.lapNumber > prevFrame.lapNumber &&
@@ -1262,12 +1268,34 @@ export function analyzeLapByCorners(
       };
     }
 
-    const firstBrakeUser = zoneUser.find((f) => f.brake >= 0.25);
-    const firstBrakeRef = zoneRef.find((r) => r.brake >= 0.25);
+    const findInterpolatedBrakePct = (
+      samples: Array<{ pct: number; brake: number }>,
+      threshold = 0.15
+    ): number | null => {
+      for (let i = 0; i < samples.length; i++) {
+        if (samples[i].brake >= threshold) {
+          if (i === 0) return samples[0].pct;
+          const prev = samples[i - 1];
+          const curr = samples[i];
+          const span = curr.brake - prev.brake;
+          if (span <= 0.0001) return curr.pct;
+          const frac = Math.max(0, Math.min(1, (threshold - prev.brake) / span));
+          return prev.pct + (curr.pct - prev.pct) * frac;
+        }
+      }
+      return null;
+    };
+
+    const userBrakePct = findInterpolatedBrakePct(
+      zoneUser.map((f) => ({ pct: f.lapDistPct, brake: f.brake }))
+    );
+    const refBrakePct = findInterpolatedBrakePct(
+      zoneRef.map((r) => ({ pct: r.pct, brake: r.brake }))
+    );
 
     const brakingDeltaMeters =
-      firstBrakeUser && firstBrakeRef
-        ? Math.round((firstBrakeUser.lapDistPct - firstBrakeRef.pct) * trackLengthMeters)
+      userBrakePct !== null && refBrakePct !== null
+        ? Math.round((userBrakePct - refBrakePct) * trackLengthMeters)
         : 0;
 
     const userEntrySpeed = zoneUser[0].speedKmh;
@@ -1291,7 +1319,7 @@ export function analyzeLapByCorners(
 
     const startDelta = zoneUser[0].deltaSec;
     const endDelta = zoneUser[zoneUser.length - 1].deltaSec;
-    const timeLostSec = Math.round(Math.max(-0.5, endDelta - startDelta) * 1000) / 1000;
+    const timeLostSec = Math.round(Math.max(-2.5, endDelta - startDelta) * 1000) / 1000;
 
     let primaryIssue = `${cornerLabel}: Strong trail-braking and exit speed`;
     if (lockupPenalty > 0) {

@@ -155,6 +155,22 @@ export function computeWheelSlipFraction(
   return Math.round(Math.max(ratioSlip, gripSlip) * 1000) / 1000;
 }
 
+export function compute3dLateralMeters(
+  playerPos: { x: number; y: number; z: number },
+  playerOriRow0: { x: number; y: number; z: number },
+  playerOriRow1: { x: number; y: number; z: number },
+  playerOriRow2: { x: number; y: number; z: number },
+  oppPos: { x: number; y: number; z: number }
+): number | null {
+  const dx = oppPos.x - playerPos.x;
+  const dy = oppPos.y - playerPos.y;
+  const dz = oppPos.z - playerPos.z;
+  // In rF2/LMU local basis, +X points Left; column 0 of mOri transforms world delta into local Left
+  const localLeftM = dx * playerOriRow0.x + dy * playerOriRow1.x + dz * playerOriRow2.x;
+  if (!Number.isFinite(localLeftM)) return null;
+  return Math.round(localLeftM * 100) / 100;
+}
+
 export function compute3dLateralSide(
   playerPos: { x: number; y: number; z: number },
   playerOriRow0: { x: number; y: number; z: number },
@@ -162,12 +178,8 @@ export function compute3dLateralSide(
   playerOriRow2: { x: number; y: number; z: number },
   oppPos: { x: number; y: number; z: number }
 ): 'left' | 'right' | 'center' {
-  const dx = oppPos.x - playerPos.x;
-  const dy = oppPos.y - playerPos.y;
-  const dz = oppPos.z - playerPos.z;
-  // In rF2/LMU local basis, +X points Left; column 0 of mOri transforms world delta into local Left
-  const localLeftM = dx * playerOriRow0.x + dy * playerOriRow1.x + dz * playerOriRow2.x;
-  if (!Number.isFinite(localLeftM) || Math.abs(localLeftM) < 1.1) return 'center';
+  const localLeftM = compute3dLateralMeters(playerPos, playerOriRow0, playerOriRow1, playerOriRow2, oppPos);
+  if (localLeftM === null || Math.abs(localLeftM) < 1.1) return 'center';
   return localLeftM > 0 ? 'left' : 'right';
 }
 
@@ -218,6 +230,8 @@ function readI8(view: DataView, offset: number, fallback = 0): number {
 
 interface ParsedWheel {
   tempC: number;
+  tempICO: [number, number, number];
+  hasValidIco: boolean;
   pressurePsi: number;
   wearPct: number;
   brakeTempC: number;
@@ -229,10 +243,17 @@ interface ParsedWheel {
 
 function parseWheelBlock(view: DataView, wBase: number, speedKmh: number): ParsedWheel {
   const C = RF2_COMMON_STRUCTS;
-  const t0 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF, 355.15);
-  const t1 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF + 8, 355.15);
-  const t2 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF + 16, 355.15);
-  const avgTempK = (t0 + t1 + t2) / 3;
+  const t0 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF, NaN);
+  const t1 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF + 8, NaN);
+  const t2 = readF64(view, wBase + C.WHEEL_TEMP_ICO_OFF + 16, NaN);
+  const hasValidIco =
+    Number.isFinite(t0) && t0 > 100 &&
+    Number.isFinite(t1) && t1 > 100 &&
+    Number.isFinite(t2) && t2 > 100;
+  const ico0 = hasValidIco ? kelvinToCelsius(t0, 82) : 82;
+  const ico1 = hasValidIco ? kelvinToCelsius(t1, 82) : 82;
+  const ico2 = hasValidIco ? kelvinToCelsius(t2, 82) : 82;
+  const avgTempC = hasValidIco ? Math.round(((ico0 + ico1 + ico2) / 3) * 10) / 10 : 82;
 
   const pressureKpa = readF64(view, wBase + C.WHEEL_PRESSURE_KPA_OFF, 180);
   const wear = readF64(view, wBase + C.WHEEL_WEAR_OFF, 1);
@@ -247,7 +268,13 @@ function parseWheelBlock(view: DataView, wBase: number, speedKmh: number): Parse
   const detached = readU8(view, wBase + C.WHEEL_DETACHED_OFF, 0) === 1;
 
   return {
-    tempC: kelvinToCelsius(avgTempK, 82),
+    tempC: avgTempC,
+    tempICO: [
+      Math.round(ico0 * 10) / 10,
+      Math.round(ico1 * 10) / 10,
+      Math.round(ico2 * 10) / 10,
+    ],
+    hasValidIco,
     pressurePsi: kpaToPsi(pressureKpa, 26.2),
     wearPct:
       Number.isFinite(wear) && wear >= 0 && wear <= 1.05
@@ -427,7 +454,9 @@ function parseVehicleAndScoringCore(params: {
   const steerNorm = Math.max(-1, Math.min(1, readF64(telemView, tBase + C.VTELEM_UNFILTERED_STEER_OFF, 0)));
   const steeringRad = Math.round(steerNorm * 0.55 * 1000) / 1000;
   const clutch = clamp01(readF64(telemView, tBase + C.VTELEM_UNFILTERED_CLUTCH_OFF, 0));
-  const fuelLiters = Math.max(0, Math.round(readF64(telemView, tBase + C.VTELEM_FUEL_OFF, 50) * 100) / 100);
+  const rawFuel = readF64(telemView, tBase + C.VTELEM_FUEL_OFF, NaN);
+  const fuelSensorValid = Number.isFinite(rawFuel) && rawFuel >= 0 && rawFuel <= 300;
+  const fuelLiters = fuelSensorValid ? Math.round(rawFuel * 100) / 100 : 0;
   const rawDeltaBest = readF64(telemView, tBase + C.VTELEM_DELTA_BEST_OFF, 0);
   const deltaSec =
     Number.isFinite(rawDeltaBest) && Math.abs(rawDeltaBest) < 60
@@ -439,12 +468,12 @@ function parseVehicleAndScoringCore(params: {
   const lapNumber = Math.max(1, Math.max(lapCompletedTelem, lapCompletedScor) + 1);
 
   const playerLapDist = readF64(scorView, pScorBase + C.VSCOR_LAP_DIST_OFF, 0);
-  const safeTrackMeters = trackDistM > 100 ? trackDistM : 5412;
-  const lapDistPct =
-    safeTrackMeters > 0
-      ? Math.min(0.9999, Math.max(0, (((playerLapDist % safeTrackMeters) + safeTrackMeters) % safeTrackMeters) / safeTrackMeters))
-      : 0;
-  const trackLengthKm = trackDistM > 100 ? Math.round((trackDistM / 1000) * 1000) / 1000 : undefined;
+  const trackLengthReliable = Number.isFinite(trackDistM) && trackDistM > 100;
+  const lapDistPct = trackLengthReliable
+    ? Math.min(0.9999, Math.max(0, (((playerLapDist % trackDistM) + trackDistM) % trackDistM) / trackDistM))
+    : 0;
+  const trackLengthKm = trackLengthReliable ? Math.round((trackDistM / 1000) * 1000) / 1000 : undefined;
+  const safeTrackMeters = trackLengthReliable ? trackDistM : 0;
 
   const inPits = readU8(scorView, pScorBase + C.VSCOR_IN_PITS_OFF, 0) === 1;
   const inGarageStall = readU8(scorView, pScorBase + C.VSCOR_IN_GARAGE_STALL_OFF, 0) === 1;
@@ -539,20 +568,33 @@ function parseVehicleAndScoringCore(params: {
       Number.isFinite(oppPos.z) &&
       (oppPos.x !== 0 || oppPos.z !== 0);
 
+    const lateralMeters = hasOppWorldPos
+      ? compute3dLateralMeters(pPos, pOri0, pOri1, pOri2, oppPos)
+      : null;
+    const lateralSide =
+      lateralMeters !== null && Math.abs(lateralMeters) >= 1.1
+        ? lateralMeters > 0
+          ? 'left'
+          : 'right'
+        : 'center';
+    const isWithinLateralLane = lateralMeters === null || Math.abs(lateralMeters) <= 5.5;
+    const gapSpeedMs = Math.max(5, speedKmh / 3.6);
+
     mappedOpps.push({
       oppInPits,
       id: `${simId}-shm-opp-${oppId}`,
-      carNumber: String(oppId > 0 ? oppId % 1000 : i + 1),
+      carNumber: oppId > 0 ? String(oppId % 1000) : '—',
       driverName: oppDriver,
       carClass: normalizeLmuClass(oppClassRaw),
       carName: oppVehName || 'Opponent',
       lapDistPct: oppPct,
       speedKmh: oppSpeedKmh,
-      gapSeconds: Math.round((distM / Math.max(25, speedKmh / 3.6)) * 10) / 10,
+      gapSeconds: safeTrackMeters > 0 ? Math.round((distM / gapSpeedMs) * 10) / 10 : 0,
       distanceMeters: distM,
       closingSpeedKmh: Math.round(relClosing),
-      lateralSide: compute3dLateralSide(pPos, pOri0, pOri1, pOri2, oppPos),
-      isAlongside: Math.abs(distM) <= 6.5 && !oppInPits,
+      lateralSide,
+      ...(lateralMeters !== null ? { lateralMeters } : {}),
+      isAlongside: safeTrackMeters > 0 && Math.abs(distM) <= 6.5 && isWithinLateralLane && !oppInPits,
       safetyRating: 'clean',
       inPits: oppInPits,
       sector: oppSector,
@@ -664,6 +706,16 @@ function parseVehicleAndScoringCore(params: {
       fuelLiters,
       ...(virtualEnergyPct !== undefined ? { virtualEnergyPct } : {}),
       tireTempC: { fl: fl.tempC, fr: fr.tempC, rl: rl.tempC, rr: rr.tempC },
+      ...(fl.hasValidIco && fr.hasValidIco && rl.hasValidIco && rr.hasValidIco
+        ? {
+            tireTempICO: {
+              fl: fl.tempICO,
+              fr: fr.tempICO,
+              rl: rl.tempICO,
+              rr: rr.tempICO,
+            },
+          }
+        : {}),
       tirePressurePsi: {
         fl: fl.pressurePsi,
         fr: fr.pressurePsi,
@@ -683,6 +735,8 @@ function parseVehicleAndScoringCore(params: {
       flagState,
       inPitOrGarage,
       isPaused,
+      trackLengthReliable,
+      fuelSensorValid,
       ...(inFormationLap ? { inFormationLap: true } : {}),
       ...(penaltyActive ? { penaltyActive: true } : {}),
       ...(lapInvalidated ? { lapInvalidated: true } : {}),
@@ -703,6 +757,7 @@ function parseVehicleAndScoringCore(params: {
         tires: true,
         brakes: true,
         rpmGear: true,
+        tireIco: fl.hasValidIco && fr.hasValidIco && rl.hasValidIco && rr.hasValidIco,
       },
     },
   };

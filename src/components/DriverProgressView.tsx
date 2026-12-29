@@ -407,10 +407,10 @@ export function DriverProgressView({
           </div>
 
           {cornerEntries.length === 0 ? (
-            <div className="flex min-h-[168px] flex-1 flex-col items-center justify-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
-              <p className="text-sm font-medium text-slate-200">Corner rankings unlock after Lap 1</p>
-              <p className="max-w-xs text-xs text-slate-400">
-                Your weakest turns will automatically sort here by time lost and braking consistency.
+            <div className="flex min-h-[168px] flex-1 flex-col items-center justify-center gap-1 border-t border-white/[0.06] py-6 text-center">
+              <p className="text-sm font-medium text-slate-300">Unlocks after Lap 1</p>
+              <p className="max-w-xs text-xs text-slate-500">
+                Weakest turns sort here automatically by time lost.
               </p>
             </div>
           ) : (

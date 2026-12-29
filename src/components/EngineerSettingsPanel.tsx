@@ -1067,6 +1067,70 @@ export function EngineerSettingsPanel({
               ariaLabel="Urgent warnings interrupt quiet interval"
             />
           </label>
+
+          <div className="space-y-4 border-t border-white/[0.06] pt-5" data-testid="settings-hud-overlay-block">
+            <div className="text-xs font-semibold text-slate-300">HUD &amp; Overlay Behavior</div>
+
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-[13px] font-medium text-slate-100">
+                  Auto Pit Mode Banner
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Automatically highlight pit action &amp; speed limiter in pit lane. Turn off to lock your view.
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={settings.autoPitModeEnabled ?? true}
+                onChange={(next) => applySettingPatch({ autoPitModeEnabled: next })}
+                ariaLabel="Toggle auto pit mode banner"
+                testId="toggle-auto-pit-mode"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-[13px] font-medium text-slate-100">
+                  VR Minimal Audio Mode
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Shorten routine coaching into concise spotter-style cues for VR headsets.
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={settings.vrMinimalAudio ?? false}
+                onChange={(next) => applySettingPatch({ vrMinimalAudio: next })}
+                ariaLabel="Toggle VR minimal audio mode"
+                testId="toggle-vr-minimal-audio"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[13px] font-medium text-slate-100">HUD Refresh Rate</div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Lower Hz reduces frame-pacing overhead during overlays.
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg bg-[#090C12] p-0.5 text-xs" role="group" aria-label="HUD refresh rate">
+                {([15, 30, 60] as const).map((hz) => (
+                  <button
+                    key={hz}
+                    type="button"
+                    data-testid={`hud-hz-${hz}`}
+                    onClick={() => applySettingPatch({ hudRefreshHz: hz })}
+                    className={`rounded-md px-2.5 py-1 font-mono cursor-pointer transition-colors ${
+                      (settings.hudRefreshHz ?? 30) === hz
+                        ? 'bg-cyan-500/20 text-cyan-200 font-semibold'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {hz} Hz
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

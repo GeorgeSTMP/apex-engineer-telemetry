@@ -221,6 +221,12 @@ export interface TelemetryFrame {
   deltaSec: number; // negative = faster than reference
   fuelLiters: number;
   tireTempC: TireCorners;
+  tireTempICO?: {
+    fl: [number, number, number];
+    fr: [number, number, number];
+    rl: [number, number, number];
+    rr: [number, number, number];
+  };
   tirePressurePsi: TireCorners;
   tireWearPct: TireCorners;
   brakeTempC: TireCorners;
@@ -261,11 +267,21 @@ export interface TelemetryFrame {
   rainIntensityPct?: number; // 0..100 active rainfall %
   ambientTempC?: number;
   trackTempC?: number;
+  trackLengthReliable?: boolean;
+  fuelSensorValid?: boolean;
+  pitLimiterActive?: boolean;
+  damageZones?: {
+    frontWingPct: number;
+    rearWingPct: number;
+    suspensionPct: number;
+    bodyPct: number;
+  };
   sensorCaps?: {
     pedals: boolean;
     tires: boolean;
     brakes: boolean;
     rpmGear: boolean;
+    tireIco?: boolean;
   };
 }
 
@@ -299,6 +315,7 @@ export interface OpponentCar {
   distanceMeters: number; // + = ahead, - = behind
   closingSpeedKmh: number; // + = gap closing rapidly
   lateralSide: 'left' | 'right' | 'center';
+  lateralMeters?: number;
   isAlongside: boolean;
   safetyRating: 'clean' | 'aggressive' | 'erratic';
   position?: number;
@@ -344,6 +361,8 @@ export interface HardwareInputMapping {
   gearUpButton: number | null;
   gearDownButton: number | null;
   pttButton: number | null;
+  muteButton?: number | null;
+  overlayButton?: number | null;
   steeringMaxDeg: number; // e.g. 270..540 visual rotation
 }
 
@@ -361,6 +380,8 @@ export interface HardwareInputState {
   gearUpPressed: boolean;
   gearDownPressed: boolean;
   pttPressed: boolean;
+  mutePressed?: boolean;
+  overlayPressed?: boolean;
   axes: number[];
   pressedButtons: number[];
 }
@@ -628,6 +649,9 @@ export interface CoachSettings {
   hazardAlertsEnabled: boolean;
   speechRate: number; // 0.80 to 1.30
   voiceVolume?: number; // 0.20 to 1.00
+  autoPitModeEnabled?: boolean; // default true; lets drivers lock screen during pit entry
+  hudRefreshHz?: 15 | 30 | 60; // default 30; throttles HUD updates to reduce micro-stutter
+  vrMinimalAudio?: boolean; // compact voice-only mode for VR headsets
 }
 
 export interface RaceMistakeFix {

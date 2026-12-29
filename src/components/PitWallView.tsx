@@ -20,6 +20,10 @@ import {
   Maximize2,
   Radar,
   Fuel,
+  Check,
+  Wrench,
+  Radio,
+  X,
 } from 'lucide-react';
 import type {
   AutonomyActionLog,
@@ -52,8 +56,10 @@ import type { SessionGridMode } from '../engine/lmuSinglePlayer';
 import { formatSessionTypeLabel, type SessionPhaseOverride } from '../engine/sessionPhase';
 import { describeTrackLocation } from '../engine/trackMapRadar';
 import type { LiveVoiceStatus, LiveVoiceTurnPhase } from '../utils/liveVoiceClient';
-import { stopAllRadioSpeech, unlockAudioPlayback } from '../utils/radioAudio';
+import { playEarcon, stopAllRadioSpeech, unlockAudioPlayback } from '../utils/radioAudio';
 import { PitWallTrackMap } from './PitWallTrackMap';
+import { ProEndurancePanel } from './ProEndurancePanel';
+import { computePitRejoinPrediction } from '../engine/proTelemetry';
 import type { LivePedalTraceSample } from './CockpitHudView';
 import type { ReadinessChecklistSummary } from '../engine/releaseUx';
 
@@ -105,6 +111,8 @@ interface PitWallViewProps {
   readiness?: ReadinessChecklistSummary;
   onOpenQuickStart?: () => void;
   onTestAudio?: () => void;
+  pitCallConfirmed?: boolean;
+  onConfirmPitCall?: () => void;
 }
 
 function getTireTempTone(
@@ -211,12 +219,16 @@ export function PitWallView({
   pitMfdSyncStatus,
   onSyncPitMenuToLmu,
   onTestAudio,
+  pitCallConfirmed = false,
+  onConfirmPitCall,
 }: PitWallViewProps) {
   const [questionInput, setQuestionInput] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
-  const [opsTab, setOpsTab] = useState<'strategy' | 'spotter' | 'drills'>('strategy');
+  const [opsTab, setOpsTab] = useState<'strategy' | 'spotter' | 'drills' | 'car'>('strategy');
+  const [showAltPlans, setShowAltPlans] = useState(false);
+  const [radioOpen, setRadioOpen] = useState(true);
   const [pitConfigOpen, setPitConfigOpen] = useState(false);
   const [mapSize, setMapSize] = useState<PitWallMapSize>(() => {
     if (typeof window === 'undefined') return 'standard';
@@ -385,6 +397,17 @@ export function PitWallView({
     [frame, track, car, upcomingCorner]
   );
 
+  const rejoinPred = useMemo(
+    () =>
+      computePitRejoinPrediction(
+        frame,
+        frame.opponents ?? [],
+        track,
+        pitStrategy.pitLaneLossTotalSec || 32
+      ),
+    [frame, track, pitStrategy.pitLaneLossTotalSec]
+  );
+
   const isPitWindowUrgent =
     pitStrategy.crashAlertActive ||
     pitStrategy.lapsOfFuelLeft <= 2.5 ||
@@ -392,14 +415,22 @@ export function PitWallView({
       frame.lapNumber >= pitStrategy.pitWindowStartLap &&
       frame.lapNumber <= pitStrategy.pitWindowEndLap);
 
+  const isRadioVisible =
+    radioOpen ||
+    liveVoiceStatus === 'listening' ||
+    liveVoiceStatus === 'speaking' ||
+    liveVoiceStatus === 'connecting';
+
+  const latestCallout = callouts[0] ?? null;
+
   return (
     <div data-testid="pitwall-main-grid" className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-      {/* PRIMARY WORKBENCH (8 cols): Hero Telemetry -> Map & Inputs -> Tabbed Operations */}
-      <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
+      {/* PRIMARY WORKBENCH (full width when radio drawer is collapsed) */}
+      <div className={`flex min-w-0 flex-col gap-5 ${isRadioVisible ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
         {/* 1. Spacious Hero Telemetry Strip */}
         <section
           data-testid="pitwall-vitals-card"
-          className="rounded-xl border border-white/[0.06] bg-[#101520] p-5"
+          className="rounded-xl border border-white/[0.06] bg-[#0F141E] p-5"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0 flex-1">
@@ -434,7 +465,7 @@ export function PitWallView({
                 </span>
                 {formatSessionTypeLabel(sessionType) && (
                   <>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-slate-400" aria-hidden="true">·</span>
                     <span
                       data-testid="pitwall-session-phase"
                       className={`font-medium ${
@@ -449,7 +480,7 @@ export function PitWallView({
                     </span>
                   </>
                 )}
-                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="text-slate-400" aria-hidden="true">·</span>
                 <span className={`font-medium ${spotterAlertTone}`}>{racecraftAdvice.headline}</span>
               </div>
 
@@ -468,27 +499,14 @@ export function PitWallView({
                       : `Approaching ${formatCornerLabel(upcomingCorner, 'en')}`}
               </h1>
 
-              <p className="mt-1 text-xs sm:text-[13px] text-slate-400">
-                {isInGarageNow
-                  ? `Pit stall (${Math.round(frame.speedKmh)} km/h) — roll out onto track for live turn-by-turn coaching.`
-                  : !externalStreamActive && !isLiveRunning
-                    ? 'Connect your racing sim for real telemetry, or run a demo lap to try live voice coaching and pit strategy.'
+              {(isInGarageNow || externalStreamActive || isLiveRunning) && (
+                <p className="mt-1 text-xs sm:text-[13px] text-slate-400">
+                  {isInGarageNow
+                    ? `Pit stall (${Math.round(frame.speedKmh)} km/h) — roll out onto track for live turn-by-turn coaching.`
                     : activeCorner
                       ? activeCorner.coachingCue
                       : upcomingCorner.coachingCue}
-              </p>
-
-              {!externalStreamActive && !isLiveRunning && !isInGarageNow && (
-                <div
-                  data-testid="pitwall-standby-steps"
-                  className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400"
-                >
-                  <span><strong className="font-mono text-cyan-400">1.</strong> Connect Sim</span>
-                  <span className="text-slate-700" aria-hidden="true">→</span>
-                  <span><strong className="font-mono text-cyan-400">2.</strong> Drive a Lap</span>
-                  <span className="text-slate-700" aria-hidden="true">→</span>
-                  <span><strong className="font-mono text-cyan-400">3.</strong> Fix 1 Corner</span>
-                </div>
+                </p>
               )}
             </div>
 
@@ -515,6 +533,20 @@ export function PitWallView({
                   <span>Drive HUD</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setRadioOpen((v) => !v)}
+                aria-expanded={isRadioVisible}
+                data-testid="toggle-pit-radio-btn"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                  isRadioVisible
+                    ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                    : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-white/[0.18] hover:text-white'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isRadioVisible ? 'Hide Radio' : 'Pit Radio'}</span>
+              </button>
             </div>
           </div>
 
@@ -648,6 +680,7 @@ export function PitWallView({
               onChangeMapSize={handleChangeMapSize}
               selectedCarId={selectedCarId}
               onSelectCarId={setSelectedCarId}
+              rejoinPct={pitStrategy.pitNeededThisRace ? rejoinPred.rejoinPct : null}
             />
           </section>
 
@@ -839,6 +872,21 @@ export function PitWallView({
                   </span>
                 )}
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={opsTab === 'car'}
+                onClick={() => setOpsTab('car')}
+                data-testid="pitwall-ops-tab-car"
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                  opsTab === 'car'
+                    ? 'bg-white/[0.12] text-white'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <Wrench className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                <span>Tire &amp; Car</span>
+              </button>
             </div>
           </div>
 
@@ -886,7 +934,7 @@ export function PitWallView({
                             ? `Box Window L${pitStrategy.pitWindowStartLap}–${pitStrategy.pitWindowEndLap} (Target L${pitStrategy.recommendedPitLap})`
                             : `No Stop · Flag L${pitStrategy.raceLengthLaps}`}
                       </span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400" aria-hidden="true">·</span>
                       <span
                         data-testid="pit-detected-session"
                         className="text-xs font-medium text-slate-400"
@@ -1127,7 +1175,7 @@ export function PitWallView({
                         {pitStrategy.lapsOfFuelLeft.toFixed(1)} laps
                         {pitStrategy.lapsOfVeLeft !== undefined && (
                           <span className="ml-2 text-xs font-normal text-cyan-300">
-                            · VE {pitStrategy.lapsOfVeLeft.toFixed(1)}L
+                            · VE {pitStrategy.lapsOfVeLeft.toFixed(1)} laps
                           </span>
                         )}
                       </div>
@@ -1136,28 +1184,54 @@ export function PitWallView({
                     <div>
                       <div className="font-sans text-xs text-slate-400">Refuel Needed</div>
                       <div className="mt-1 text-base font-semibold text-slate-100">
-                        {pitStrategy.fuelToAddLiters.toFixed(0)} L
-                        {car.carClass === 'Hypercar' && (
+                        {!pitStrategy.pitNeededThisRace && pitStrategy.fuelToAddLiters <= 0 ? (
+                          <span className="text-emerald-400">None · No Stop</span>
+                        ) : (
                           <>
-                            {' '}
-                            <span className="ml-1 text-xs font-normal text-slate-400">+ 100% VE</span>
+                            {pitStrategy.fuelToAddLiters.toFixed(0)} L
+                            {car.carClass === 'Hypercar' && (
+                              <>
+                                {' '}
+                                <span className="ml-1 text-xs font-normal text-slate-400">+ 100% VE</span>
+                              </>
+                            )}
                           </>
                         )}
                       </div>
                     </div>
 
                     <div>
-                      <div className="font-sans text-xs text-slate-400">Next Pit Action</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-sans text-xs text-slate-400">Next Pit Action</span>
+                        {onConfirmPitCall && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!pitCallConfirmed) playEarcon('pit_confirm', 0.9);
+                              onConfirmPitCall();
+                            }}
+                            data-testid="pitwall-pit-confirm-btn"
+                            className={`inline-flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 font-sans text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                              pitCallConfirmed
+                                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                                : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+                            }`}
+                          >
+                            {pitCallConfirmed && <Check className="h-3 w-3" aria-hidden="true" />}
+                            <span>{pitCallConfirmed ? 'Confirmed' : 'Copy Call'}</span>
+                          </button>
+                        )}
+                      </div>
                       <div
                         className="mt-1 flex items-center gap-2 text-base font-semibold text-cyan-300"
                         data-testid="pit-tire-call-headline"
                       >
                         <span
-                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${nextVisual.badge}`}
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-bold ${nextVisual.badge}`}
                         >
                           {nextVisual.code}
                         </span>
-                        <span className="truncate">{pitStrategy.pitTireCallHeadline}</span>
+                        <span className="whitespace-nowrap">{pitStrategy.pitTireCallHeadline}</span>
                       </div>
                     </div>
                   </div>
@@ -1198,7 +1272,7 @@ export function PitWallView({
                                   : `L${stint.startLap}–${stint.endLap}`}
                               </span>
                             </div>
-                            <span className="ml-2 shrink-0 text-[10px] text-slate-400">
+                            <span className="ml-2 shrink-0 text-[11px] text-slate-400">
                               {stint.estimatedWearAtEndPct}%
                             </span>
                           </div>
@@ -1209,11 +1283,28 @@ export function PitWallView({
 
                   {/* Strategy Plans: Plan Auto + Plan A / B / C */}
                   <div data-testid="f1m-strategy-options" className="space-y-2.5 border-t border-white/[0.07] pt-3.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-200">Strategy Plans</span>
-                      <span className="text-slate-400">
-                        {activeOptionId === 'plan_auto' ? 'Dynamic AI active' : 'Manual plan selected'}
-                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-slate-400">
+                          {activeOptionId === 'plan_auto' ? 'Dynamic AI active' : 'Manual plan selected'}
+                        </span>
+                        {activeOptionId === 'plan_auto' && fixedPlanOptions.length > 0 && (
+                          <button
+                            type="button"
+                            data-testid="toggle-alt-plans"
+                            onClick={() => setShowAltPlans((v) => !v)}
+                            className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] font-medium text-slate-300 hover:border-white/20 hover:text-white cursor-pointer transition-colors"
+                          >
+                            <span>{showAltPlans ? 'Hide Alt Plans' : 'Compare Alt Plans'}</span>
+                            {showAltPlans ? (
+                              <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {planAutoOption && (() => {
@@ -1256,7 +1347,7 @@ export function PitWallView({
                               >
                                 {planAutoOption.code}
                               </span>
-                              <span className="text-slate-600" aria-hidden="true">·</span>
+                              <span className="text-slate-400" aria-hidden="true">·</span>
                               <span className="truncate text-xs font-semibold text-slate-100">
                                 {planAutoOption.name}
                               </span>
@@ -1268,13 +1359,13 @@ export function PitWallView({
                           <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                             <span className="truncate">{planAutoOption.rationale}</span>
                             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
-                              <span className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[9px] font-bold ${currentVisual.badge}`}>
+                              <span className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded border text-[11px] font-bold ${currentVisual.badge}`}>
                                 {currentVisual.code}
                               </span>
-                              <span className="text-slate-600">→</span>
+                              <span className="text-slate-400">→</span>
                               {planAutoOption.pitRequired ? (
                                 <>
-                                  <span className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[9px] font-bold ${autoNextCmp.badge}`}>
+                                  <span className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded border text-[11px] font-bold ${autoNextCmp.badge}`}>
                                     {autoNextCmp.code}
                                   </span>
                                   <span className="text-slate-200">L{planAutoOption.pitLap}</span>
@@ -1282,7 +1373,7 @@ export function PitWallView({
                               ) : (
                                 <span className="text-emerald-400">Flag</span>
                               )}
-                              <span className="text-slate-600">·</span>
+                              <span className="text-slate-400">·</span>
                               <span>{planAutoOption.projectedFinishWearPct}%</span>
                             </span>
                           </div>
@@ -1290,6 +1381,7 @@ export function PitWallView({
                       );
                     })()}
 
+                    {(activeOptionId !== 'plan_auto' || showAltPlans) && (
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                       {fixedPlanOptions.map((opt) => {
                         const isSelected = activeOptionId === opt.id;
@@ -1346,13 +1438,13 @@ export function PitWallView({
 
                             <div className="mt-2.5 flex items-center justify-between gap-1 font-mono text-[11px] tabular-nums text-slate-400">
                               <span className="inline-flex items-center gap-1">
-                                <span className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[9px] font-bold ${currentVisual.badge}`}>
+                                <span className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded border text-[11px] font-bold ${currentVisual.badge}`}>
                                   {currentVisual.code}
                                 </span>
-                                <span className="text-slate-600">→</span>
+                                <span className="text-slate-400">→</span>
                                 {opt.pitRequired ? (
                                   <>
-                                    <span className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[9px] font-bold ${optNextCmp.badge}`}>
+                                    <span className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded border text-[11px] font-bold ${optNextCmp.badge}`}>
                                       {optNextCmp.code}
                                     </span>
                                     <span className="text-slate-200">L{opt.pitLap}</span>
@@ -1367,6 +1459,7 @@ export function PitWallView({
                         );
                       })}
                     </div>
+                    )}
                   </div>
 
                   {/* Rationale & LMU Pit MFD Controls */}
@@ -1535,7 +1628,7 @@ export function PitWallView({
                       <span className={racecraftAdvice.safeToAttack ? 'text-emerald-400' : 'text-slate-400'}>
                         {racecraftAdvice.safeToAttack ? 'Pass OK' : 'Hold position'}
                       </span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400" aria-hidden="true">·</span>
                       <span className={racecraftAdvice.safeToDefend ? 'text-slate-300' : 'text-rose-400'}>
                         {racecraftAdvice.safeToDefend ? 'Defend OK' : 'Give space'}
                       </span>
@@ -1908,14 +2001,45 @@ export function PitWallView({
                 )}
               </div>
             )}
+
+            {opsTab === 'car' && (
+              <ProEndurancePanel
+                frame={frame}
+                track={track}
+                opponents={frame.opponents ?? []}
+                pitStrategy={pitStrategy}
+                wetnessSamples={[frame]}
+              />
+            )}
           </div>
         </section>
       </div>
 
-      {/* DEDICATED ENGINEER RADIO RAIL (4 cols, sticky desktop height) */}
+      {/* Quiet 1-line latest radio cue when drawer is collapsed */}
+      {!isRadioVisible && latestCallout && (
+        <div className="lg:col-span-12 -mt-2 flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-[#0B0F17] px-4 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-slate-300">
+            <span className="shrink-0 font-mono text-[11px] font-semibold uppercase text-cyan-400">
+              Radio
+            </span>
+            <span className="text-slate-500" aria-hidden="true">·</span>
+            <span className="truncate">{latestCallout.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRadioOpen(true)}
+            className="shrink-0 text-xs font-medium text-cyan-300 hover:text-cyan-200 cursor-pointer whitespace-nowrap"
+          >
+            Open Radio →
+          </button>
+        </div>
+      )}
+
+      {/* DEDICATED ENGINEER RADIO RAIL (collapsible 4 cols) */}
+      {isRadioVisible && (
       <aside
         data-testid="pitwall-radio-panel"
-        className="flex h-[540px] min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:sticky lg:top-[76px] lg:col-span-4 lg:h-[calc(100vh-100px)]"
+        className="flex h-[540px] min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-[#0F141E] p-5 lg:sticky lg:top-[76px] lg:col-span-4 lg:h-[calc(100vh-100px)]"
       >
         <div className="border-b border-white/[0.06] pb-3.5 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1996,6 +2120,17 @@ export function PitWallView({
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               </button>
+
+              {liveVoiceStatus === 'disconnected' && (
+                <button
+                  type="button"
+                  onClick={() => setRadioOpen(false)}
+                  aria-label="Close pit radio panel"
+                  className="inline-flex items-center rounded-lg p-1.5 text-xs text-slate-400 hover:bg-white/[0.08] hover:text-slate-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -2123,9 +2258,9 @@ export function PitWallView({
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 font-mono text-[11px]">
                       <span className={`font-semibold ${labelTone}`}>{severityLabel}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-slate-500">Lap {c.lapNumber}</span>
-                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-400">·</span>
+                      <span className="text-slate-400">Lap {c.lapNumber}</span>
+                      <span className="text-slate-400">·</span>
                       <span className="text-slate-300 whitespace-nowrap">
                         {compactCalloutCornerName(c.cornerName)}
                       </span>
@@ -2237,6 +2372,7 @@ export function PitWallView({
           </form>
         </div>
       </aside>
+      )}
     </div>
   );
 }

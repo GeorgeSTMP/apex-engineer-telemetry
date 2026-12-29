@@ -2,7 +2,6 @@ import {
   Activity,
   BookOpen,
   ChevronDown,
-  Cpu,
   Gauge,
   LayoutDashboard,
   Settings,
@@ -88,7 +87,7 @@ export function SidebarNav({
   return (
     <aside
       aria-label="Primary sidebar"
-      className="hidden lg:flex lg:w-[236px] lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-white/[0.07] lg:bg-[#080B10]"
+      className="hidden lg:flex lg:w-[212px] lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-white/[0.06] lg:bg-[#080B10]"
     >
       {/* Brand Lockup */}
       <div className="flex h-14 shrink-0 items-center border-b border-white/[0.06] px-5">
@@ -148,18 +147,8 @@ export function SidebarNav({
           })}
         </nav>
 
-        {/* Quiet Rig & Quick Tools */}
-        <div className="mt-6 space-y-1 border-t border-white/[0.06] pt-4">
-          <button
-            type="button"
-            onClick={onOpenSimBridge}
-            data-testid="sidebar-sim-bridge-btn"
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-slate-100 cursor-pointer whitespace-nowrap"
-          >
-            <Cpu className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-            <span>Connect Sim</span>
-          </button>
-
+        {/* Quiet Tools */}
+        <div className="mt-6 space-y-1 border-t border-white/[0.06] pt-3">
           <button
             type="button"
             onClick={onOpenQuickStart}
@@ -182,54 +171,52 @@ export function SidebarNav({
         </div>
       </div>
 
-      {/* Bottom Active Session Card */}
-      <div className="shrink-0 border-t border-white/[0.06] bg-[#0B0F18]/70 p-4 space-y-3">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span className="truncate">{simDisplayName}</span>
-            <span className={`font-medium shrink-0 ${connectionTone}`} data-testid="sim-connection-readout">
-              {connectionText}
-            </span>
-          </div>
-          <div className="truncate text-[13px] font-semibold text-slate-100" title={car.name}>
-            {car.name}
-          </div>
-          <div className="truncate text-xs text-slate-400" title={track.name}>
-            {track.name}
-          </div>
-        </div>
-
+      {/* Compact Session Switcher */}
+      <div className="shrink-0 border-t border-white/[0.06] p-3">
         <button
           type="button"
           onClick={onToggleSessionPopover}
           aria-expanded={sessionPopoverOpen}
           data-testid="session-switcher-btn"
-          className={`flex w-full items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+          title="Change Sim, Car or Track"
+          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer ${
             sessionPopoverOpen
-              ? 'border-cyan-400/50 bg-cyan-500/10 text-cyan-200'
-              : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-white/20 hover:text-white'
+              ? 'bg-cyan-500/10 text-cyan-200'
+              : 'hover:bg-white/[0.04] text-slate-200'
           }`}
         >
-          <span>Change Car / Track</span>
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${sessionPopoverOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-slate-100" title={car.name}>
+              {car.name}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-400">
+              <span className="truncate" title={track.name}>{track.name}</span>
+              <span aria-hidden="true">·</span>
+              <span className={`shrink-0 ${connectionTone}`} data-testid="sim-connection-readout">
+                {connectionText}
+              </span>
+            </div>
+          </div>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${sessionPopoverOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
         </button>
 
-        {aiStatusLoaded && aiPillLabel && (
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
+        {aiStatusLoaded && aiPillLabel && aiTone !== 'emerald' && (
+          <div className="mt-1.5 flex items-center justify-between px-2.5 text-[11px] text-slate-400">
             <span>Voice AI</span>
             <span
               data-testid="ai-key-status-pill"
               className={
-                aiTone === 'emerald'
-                  ? 'text-emerald-400 font-medium'
-                  : aiTone === 'amber'
-                    ? 'text-amber-300 font-medium'
-                    : aiTone === 'rose'
-                      ? 'text-rose-400 font-medium'
-                      : 'text-slate-400'
+                aiTone === 'amber'
+                  ? 'text-amber-300 font-medium'
+                  : aiTone === 'rose'
+                    ? 'text-rose-400 font-medium'
+                    : 'text-slate-400'
               }
             >
-              {aiTone === 'emerald' ? 'Ready' : aiTone === 'slate' ? 'Offline Speech' : aiPillLabel}
+              {aiTone === 'slate' ? 'Offline Speech' : aiPillLabel}
             </span>
           </div>
         )}

@@ -99,7 +99,20 @@ import {
   EMPTY_HARDWARE_STATE,
   readGamepadHardwareState,
 } from './utils/hardwareInputs';
-import { speakCoachCallout, stopAllRadioSpeech, unlockAudioPlayback } from './utils/radioAudio';
+import {
+  enqueueDeferredRadioCall,
+  flushDeferredRadioQueue,
+  speakCoachCallout,
+  stopAllRadioSpeech,
+  unlockAudioPlayback,
+} from './utils/radioAudio';
+import {
+  getRadioChannelPriority,
+  inferEarconKind,
+  inferRadioChannel,
+  inferSpatialPan,
+  isBrakingOrApexZone,
+} from './engine/hmiAudio';
 import {
   LiveCoachVoiceClient,
   type LiveVoiceStatus,
@@ -313,7 +326,14 @@ function loadStoredRaceReports(): RaceReport[] {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('pitwall');
+  const initialOverlayParam =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('overlay') === '1';
+  const [activeView, setActiveView] = useState<AppView>(
+    initialOverlayParam ? 'cockpit' : 'pitwall'
+  );
+  const [isChromelessOverlay, setIsChromelessOverlay] = useState<boolean>(initialOverlayParam);
+  const [pitCallConfirmedLap, setPitCallConfirmedLap] = useState<number | null>(null);
   const [telemetryTab, setTelemetryTab] = useState<'trace' | 'reports'>('trace');
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<EngineerSettingsModalSection>('profiles');
@@ -418,6 +438,7 @@ export default function App() {
   const [activeFault, setActiveFault] = useState<SimScenarioFault>('none');
   const cooldownsRef = useRef<CooldownMap>(createInitialCooldowns());
   const prevFrameRef = useRef<TelemetryFrame | null>(null);
+  const lastHudCommitMsRef = useRef<number>(0);
   const settingsRef = useRef<CoachSettings>(settings);
   settingsRef.current = settings;
   const driverProfileRef = useRef<DriverProfile>(driverProfile);
@@ -443,6 +464,11 @@ export default function App() {
   keyboardDriveRef.current = keyboardDriveEnabled;
   const pressedKeysRef = useRef<Set<string>>(new Set());
   const lastInputActivityAtRef = useRef<number>(0);
+  const prevWheelPttRef = useRef<boolean>(false);
+  const prevWheelMuteRef = useRef<boolean>(false);
+  const prevWheelOverlayRef = useRef<boolean>(false);
+  const handleToggleLiveVoiceRef = useRef<() => void>(() => {});
+  const handleUpdateSettingsRef = useRef<(patch: Partial<CoachSettings>) => void>(() => {});
   const autoMappedDeviceIdRef = useRef<string | null>(null);
   const lastAutoAppliedAtRef = useRef<number>(0);
   const [recentPedalTrace, setRecentPedalTrace] = useState<LivePedalTraceSample[]>([]);
@@ -779,7 +805,41 @@ export default function App() {
       }
       return;
     }
-    speakCoachCallout(callout.message, callout.severity, settingsRef.current, preferGeminiVoice);
+    if (
+      settingsRef.current.vrMinimalAudio &&
+      callout.severity !== 'urgent' &&
+      callout.category !== 'racecraft' &&
+      callout.category !== 'fuel' &&
+      callout.category !== 'strategy'
+    ) {
+      return;
+    }
+    const spatialOptions = {
+      pan: inferSpatialPan(callout),
+      channel: inferRadioChannel(callout),
+      earcon: inferEarconKind(callout),
+      priority: getRadioChannelPriority(callout.category, callout.severity),
+    };
+    const inBrakingZoneNow = prevFrameRef.current
+      ? isBrakingOrApexZone(prevFrameRef.current, trackRef.current)
+      : false;
+    if (inBrakingZoneNow && spatialOptions.priority < 4) {
+      enqueueDeferredRadioCall(
+        callout.message,
+        callout.severity,
+        settingsRef.current,
+        preferGeminiVoice,
+        spatialOptions
+      );
+      return;
+    }
+    void speakCoachCallout(
+      callout.message,
+      callout.severity,
+      settingsRef.current,
+      preferGeminiVoice,
+      spatialOptions
+    );
   }, []);
 
   const applyIncomingAiStatus = useCallback(
@@ -1147,7 +1207,16 @@ export default function App() {
 
       pushPedalAndLapSample(nextFrame, prevFrameRef.current);
       prevFrameRef.current = nextFrame;
-      setFrame(nextFrame);
+      const targetHz = settingsRef.current.hudRefreshHz ?? 30;
+      const minIntervalMs = targetHz > 0 ? 1000 / targetHz : 33.3;
+      const nowCommitMs = performance.now();
+      if (
+        nowCommitMs - lastHudCommitMsRef.current >= minIntervalMs ||
+        nextFrame.lapNumber !== prevFrameRef.current?.lapNumber
+      ) {
+        lastHudCommitMsRef.current = nowCommitMs;
+        setFrame(nextFrame);
+      }
     },
     [
       track,
@@ -1222,6 +1291,32 @@ export default function App() {
 
       setHardwareState(nextState);
 
+      // Edge-triggered wheel & radio button bindings (PTT, Mute, Focus Overlay)
+      if (nextState.connected && nextState.sourceKind === 'gamepad') {
+        const pttNow = Boolean(nextState.pttPressed);
+        if (pttNow && !prevWheelPttRef.current) {
+          handleToggleLiveVoiceRef.current();
+        }
+        prevWheelPttRef.current = pttNow;
+
+        const muteNow = Boolean(nextState.mutePressed);
+        if (muteNow && !prevWheelMuteRef.current) {
+          handleUpdateSettingsRef.current({ voiceEnabled: !settingsRef.current.voiceEnabled });
+        }
+        prevWheelMuteRef.current = muteNow;
+
+        const overlayNow = Boolean(nextState.overlayPressed);
+        if (overlayNow && !prevWheelOverlayRef.current) {
+          setActiveView('cockpit');
+          setIsChromelessOverlay((prev) => !prev);
+        }
+        prevWheelOverlayRef.current = overlayNow;
+      } else {
+        prevWheelPttRef.current = false;
+        prevWheelMuteRef.current = false;
+        prevWheelOverlayRef.current = false;
+      }
+
       // Simultaneous injection into live simulation overrides whenever driver presses wheel/pedals/keys
       if (hardwareDriveRef.current && nextState.connected) {
         const hasPedalOrSteerInput =
@@ -1293,6 +1388,7 @@ export default function App() {
         queueMicrotask(() => {
           const activeC = getActiveCorner(track, nextFrame.lapDistPct);
           recordTelemetryIncidentIfDetected(nextFrame, prevFrameRef.current, activeC, true);
+          void flushDeferredRadioQueue(isBrakingOrApexZone(nextFrame, track, car));
           const refIdx = Math.min(
             referenceSamples.length - 1,
             Math.max(0, Math.floor(nextFrame.lapDistPct * referenceSamples.length))
@@ -2423,6 +2519,7 @@ export default function App() {
   };
 
   const simDisplayName = SIM_GAMES.find((s) => s.id === selectedSim)?.name ?? 'Le Mans Ultimate';
+  handleUpdateSettingsRef.current = handleUpdateSettings;
 
   const handleToggleLiveVoice = async () => {
     if (
@@ -3053,8 +3150,20 @@ export default function App() {
     [aiStatusState, aiClockMs]
   );
 
+  handleToggleLiveVoiceRef.current = () => {
+    void handleToggleLiveVoice();
+  };
+
+  const pitCallConfirmed = pitCallConfirmedLap === pitStrategy.recommendedPitLap;
+  const handleConfirmPitCall = () => {
+    setPitCallConfirmedLap((prev) =>
+      prev === pitStrategy.recommendedPitLap ? null : pitStrategy.recommendedPitLap
+    );
+  };
+
   return (
     <div className="min-h-screen bg-canvas text-text lg:flex">
+      {!isChromelessOverlay && (
       <SidebarNav
         activeView={activeView}
         onSelectView={(view) => {
@@ -3085,8 +3194,10 @@ export default function App() {
         onOpenQuickStart={() => setIsQuickStartOpen(true)}
         onTestAudio={handleTestEngineerCallout}
       />
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {!isChromelessOverlay && (
         <TopBar
           activeView={activeView}
           onSelectView={(view) => {
@@ -3114,6 +3225,7 @@ export default function App() {
             setIsSettingsOpen(true);
           }}
         />
+        )}
 
         {detectedSession && (detectedSession.rawCarName || detectedSession.rawTrackName) && (
           <span className="sr-only" data-testid="detected-session-label">
@@ -3358,6 +3470,8 @@ export default function App() {
             readiness={readiness}
             onOpenQuickStart={() => setIsQuickStartOpen(true)}
             onTestAudio={handleTestEngineerCallout}
+            pitCallConfirmed={pitCallConfirmed}
+            onConfirmPitCall={handleConfirmPitCall}
           />
         )}
 
@@ -3381,7 +3495,14 @@ export default function App() {
             onToggleLiveVoice={handleToggleLiveVoice}
             onUpdateSettings={handleUpdateSettings}
             onAskEngineer={handleAskEngineer}
-            onOpenPitWall={() => setActiveView('pitwall')}
+            onOpenPitWall={() => {
+              setIsChromelessOverlay(false);
+              setActiveView('pitwall');
+            }}
+            isChromelessOverlay={isChromelessOverlay}
+            onToggleChromelessOverlay={() => setIsChromelessOverlay((prev) => !prev)}
+            pitCallConfirmed={pitCallConfirmed}
+            onConfirmPitCall={handleConfirmPitCall}
           />
         )}
 

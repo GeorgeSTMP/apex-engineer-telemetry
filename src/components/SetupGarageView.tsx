@@ -877,8 +877,8 @@ export function SetupGarageView({
           )}
         </section>
 
-        {/* Right 7 Columns: Curated Pro Setup Presets */}
-        <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:col-span-7" data-testid="lmu-pro-presets">
+        {/* Right 7 Columns: Curated Pro Setup Presets (single-elevation, no nested card box) */}
+        <section className="space-y-4 lg:col-span-7 lg:pl-2" data-testid="lmu-pro-presets">
           {simId !== 'lmu' ? (
             <div className="flex flex-wrap items-center justify-between gap-3 py-4">
               <div>
@@ -950,7 +950,7 @@ export function SetupGarageView({
                           ? 'bg-emerald-500/[0.07] ring-1 ring-inset ring-emerald-500/40'
                           : isAiPick
                             ? 'bg-cyan-500/[0.06] ring-1 ring-inset ring-cyan-400/35'
-                            : 'bg-[#0A0E16]'
+                            : 'bg-[#0F141E] border border-white/[0.06]'
                       }`}
                     >
                       <div>

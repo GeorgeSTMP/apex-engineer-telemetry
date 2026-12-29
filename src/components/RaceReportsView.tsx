@@ -16,11 +16,13 @@ import { extractAndPublishAiStatus } from '../utils/aiStatus';
 import type { AiPostRaceBrief, CoachSettings, DriverProfile, RaceReport } from '../types/telemetry';
 import { formatDelta, formatLapTime } from '../engine/coachRules';
 import { recalculateReportProjection } from '../engine/raceReport';
+import { buildStintDegradationSeries } from '../engine/hmiAudio';
 import { formatSessionTypeLabel } from '../engine/sessionPhase';
 import { TRACKS } from '../data/circuitsAndCars';
 import { PostRaceLineMap } from './PostRaceLineMap';
 import { AiDebriefPresentationModal } from './AiDebriefPresentationModal';
 import { unlockAudioPlayback } from '../utils/radioAudio';
+import { formatBrakeDeltaMeters } from '../utils/formatters';
 
 interface RaceReportsViewProps {
   reports: RaceReport[];
@@ -114,6 +116,11 @@ export function RaceReportsView({
     if (!selectedReport) return null;
     return recalculateReportProjection(selectedReport, enabledFixIds);
   }, [selectedReport, enabledFixIds]);
+
+  const degradationSeries = useMemo(() => {
+    if (!selectedReport || selectedReport.lapSummaries.length === 0) return null;
+    return buildStintDegradationSeries(selectedReport.lapSummaries);
+  }, [selectedReport]);
 
   const toggleFix = (fixId: string) => {
     setEnabledFixIds((prev) =>
@@ -424,7 +431,7 @@ export function RaceReportsView({
                       +{guidedCorner.timeLostSec.toFixed(2)}s / lap
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
-                      Brake {guidedCorner.brakingDeltaMeters >= 0 ? `+${guidedCorner.brakingDeltaMeters}m` : `${guidedCorner.brakingDeltaMeters}m`} · Apex {guidedCorner.minApexSpeedDeltaKmh >= 0 ? `+${guidedCorner.minApexSpeedDeltaKmh}` : guidedCorner.minApexSpeedDeltaKmh} km/h
+                      Brake {formatBrakeDeltaMeters(guidedCorner.brakingDeltaMeters)} · Apex {guidedCorner.minApexSpeedDeltaKmh >= 0 ? `+${guidedCorner.minApexSpeedDeltaKmh}` : guidedCorner.minApexSpeedDeltaKmh} km/h
                     </div>
                   </div>
 
@@ -680,6 +687,143 @@ export function RaceReportsView({
               </div>
               )}
             </section>
+
+            {/* Stint Tire Degradation & Pace Trend Chart */}
+            {degradationSeries && degradationSeries.points.length >= 1 && (
+              <section
+                className="space-y-3 border-t border-white/[0.06] pt-6"
+                data-testid="stint-degradation-chart"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-slate-100">
+                      Stint Tire Degradation &amp; Pace
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      {degradationSeries.points.length >= 2
+                        ? `${
+                            degradationSeries.wearDropPerLapPct !== null
+                              ? `Avg wear ${degradationSeries.wearDropPerLapPct}%/lap`
+                              : 'Wear N/A (no sensor)'
+                          } · Pace drift ${degradationSeries.paceDropPerLapSec >= 0 ? '+' : ''}${degradationSeries.paceDropPerLapSec.toFixed(2)}s/lap${degradationSeries.cliffLapNumber ? ` · Cliff ~Lap ${degradationSeries.cliffLapNumber}` : ''}`
+                        : 'Complete 2+ laps in a stint to plot wear slope and pace drop-off.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-cyan-400" />
+                      <span>Lap Time</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          degradationSeries.hasMeasuredWear ? 'bg-amber-400' : 'bg-slate-600'
+                        }`}
+                      />
+                      <span>
+                        {degradationSeries.hasMeasuredWear ? 'Tire Life' : 'No wear telemetry'}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                {degradationSeries.points.length >= 2 && (() => {
+                  const pts = degradationSeries.points;
+                  const w = 680;
+                  const h = 156;
+                  const padX = 36;
+                  const padY = 20;
+                  const plotW = w - padX * 2;
+                  const plotH = h - padY * 2;
+                  const minT = degradationSeries.bestLapSec - 0.25;
+                  const maxT = Math.max(minT + 1.0, degradationSeries.slowestLapSec + 0.25);
+
+                  const xAt = (i: number) => padX + (i / Math.max(1, pts.length - 1)) * plotW;
+                  const yTime = (sec: number) => padY + (1 - (sec - minT) / (maxT - minT)) * plotH;
+                  const yWear = (wear: number) => padY + (1 - wear / 100) * plotH;
+
+                  const timePath = pts
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yTime(p.lapTimeSec).toFixed(1)}`)
+                    .join(' ');
+                  const wearPoints = degradationSeries.hasMeasuredWear
+                    ? pts
+                        .map((p, i) => ({ x: xAt(i), wear: p.avgTireWearPct }))
+                        .filter((pt): pt is { x: number; wear: number } => pt.wear !== null)
+                    : [];
+                  const wearPath = wearPoints
+                    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${yWear(pt.wear).toFixed(1)}`)
+                    .join(' ');
+
+                  return (
+                    <div className="rounded-lg bg-[#0A0E16] p-3">
+                      <svg
+                        viewBox={`0 0 ${w} ${h}`}
+                        className="h-40 w-full"
+                        aria-label="Stint lap time and tire wear trend"
+                      >
+                        {[0, 0.5, 1].map((t) => {
+                          const y = padY + t * plotH;
+                          return (
+                            <line
+                              key={t}
+                              x1={padX}
+                              y1={y}
+                              x2={w - padX}
+                              y2={y}
+                              stroke="#1E293B"
+                              strokeDasharray="3 4"
+                            />
+                          );
+                        })}
+                        {wearPath && (
+                          <path d={wearPath} fill="none" stroke="#FBBF24" strokeWidth="2" strokeDasharray="5 4" />
+                        )}
+                        <path d={timePath} fill="none" stroke="#22D3EE" strokeWidth="2.5" />
+                        {pts.map((p, i) => {
+                          const cx = xAt(i);
+                          const cy = yTime(p.lapTimeSec);
+                          return (
+                            <g key={p.lapNumber}>
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r={p.isCliff ? 5.5 : 3.5}
+                                fill={p.isCliff ? '#F43F5E' : '#22D3EE'}
+                                stroke="#0A0E16"
+                                strokeWidth="1.5"
+                              />
+                              <text
+                                x={cx}
+                                y={h - 4}
+                                textAnchor="middle"
+                                fill="#8494AB"
+                                fontSize="10"
+                                fontFamily="JetBrains Mono, monospace"
+                              >
+                                L{p.lapNumber}
+                              </text>
+                              {p.isCliff && (
+                                <text
+                                  x={cx}
+                                  y={Math.max(12, cy - 10)}
+                                  textAnchor="middle"
+                                  fill="#FB7185"
+                                  fontSize="9"
+                                  fontWeight="700"
+                                  fontFamily="JetBrains Mono, monospace"
+                                >
+                                  CLIFF
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+                  );
+                })()}
+              </section>
+            )}
 
             {/* Lap Consistency Table */}
             {selectedReport.lapSummaries.length > 0 && (
