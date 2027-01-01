@@ -18,6 +18,7 @@ import type {
 } from '../types/telemetry';
 import { SIM_GAMES } from '../data/circuitsAndCars';
 import { RIG_SHORTCUT_SPECS, type ReadinessChecklistSummary } from '../engine/releaseUx';
+import { getSimConnectionDiagnostic } from '../engine/uxGuidance';
 
 interface QuickStartModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ interface QuickStartModalProps {
   externalStreamActive: boolean;
   isLiveRunning: boolean;
   readiness: ReadinessChecklistSummary;
+  desktopBundleAvailable?: boolean;
   onToggleLive: () => void;
   onTestAudio: () => void;
   onOpenSimBridge: () => void;
@@ -98,6 +100,7 @@ export function QuickStartModal({
   externalStreamActive,
   isLiveRunning,
   readiness,
+  desktopBundleAvailable = false,
   onToggleLive,
   onTestAudio,
   onOpenSimBridge,
@@ -116,6 +119,7 @@ export function QuickStartModal({
   if (!isOpen) return null;
 
   const isSimOnline = externalStreamActive || simStatus.gameRunning;
+  const simDiagnostic = getSimConnectionDiagnostic(simStatus, externalStreamActive, isLiveRunning);
 
   return (
     <div
@@ -210,7 +214,14 @@ export function QuickStartModal({
                   <button
                     type="button"
                     data-testid="quickstart-level-newcomer"
-                    onClick={() => onToggleNewToGame(true)}
+                    onClick={() => {
+                      onToggleNewToGame(true);
+                      onUpdateSettings({
+                        preCornerCuesEnabled: false,
+                        verbosity: 'minimal',
+                        radioProtocol: 'endurance_calm',
+                      });
+                    }}
                     className={`rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
                       driverProfile.isNewToGame
                         ? 'border-cyan-400/60 bg-cyan-500/10'
@@ -221,13 +232,19 @@ export function QuickStartModal({
                       Building Consistency
                     </div>
                     <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Earlier brake cues, safer TC/ABS advice, and simpler pit calls.
+                      Calm after-corner tips (quiet inside braking zones), safer TC/ABS, instant spotter warnings.
                     </p>
                   </button>
                   <button
                     type="button"
                     data-testid="quickstart-level-competitive"
-                    onClick={() => onToggleNewToGame(false)}
+                    onClick={() => {
+                      onToggleNewToGame(false);
+                      onUpdateSettings({
+                        preCornerCuesEnabled: true,
+                        radioProtocol: 'coaching_detail',
+                      });
+                    }}
                     className={`rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
                       !driverProfile.isNewToGame
                         ? 'border-cyan-400/60 bg-cyan-500/10'
@@ -238,7 +255,7 @@ export function QuickStartModal({
                       Competitive Pace
                     </div>
                     <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Late-apex rotation telemetry, undercut calls, and tenth-focused debriefs.
+                      Pre-corner cues, late-apex rotation telemetry, undercut calls, and tenth-focused debriefs.
                     </p>
                   </button>
                 </div>
@@ -290,14 +307,38 @@ export function QuickStartModal({
                 <p className="text-xs leading-relaxed text-slate-400">
                   Run the Windows desktop app once and launch your race. Car, track, fuel, virtual energy, and pit strategy sync automatically.
                 </p>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <a
-                    href="/api/download-desktop-bundle"
-                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-cyan-500 px-4 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition-colors"
+                {simDiagnostic.mode === 'lmu_waiting_plugin' && simDiagnostic.fixSteps && (
+                  <div
+                    data-testid="quickstart-lmu-fix-card"
+                    className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-100"
                   >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Download Windows App (.zip)</span>
-                  </a>
+                    <div className="font-semibold text-amber-200">{simDiagnostic.title}</div>
+                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-amber-100/90">
+                      {simDiagnostic.fixSteps.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {desktopBundleAvailable ? (
+                    <a
+                      href="/api/download-desktop-bundle"
+                      className="inline-flex h-9 items-center gap-2 rounded-lg bg-cyan-500 px-4 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Download Windows App (.zip)</span>
+                    </a>
+                  ) : (
+                    <a
+                      href="/api/bridge/script"
+                      download="apex-engineer-bridge.mjs"
+                      className="inline-flex h-9 items-center gap-2 rounded-lg bg-cyan-500 px-4 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Download Bridge Script (.mjs)</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -379,6 +420,27 @@ export function QuickStartModal({
                       ariaLabel="Automatic pit tire and damage calls"
                     />
                   </label>
+                  <label className="flex items-center justify-between gap-4 py-3 cursor-pointer">
+                    <div>
+                      <span className="block text-[13px] text-slate-200">Pre-corner braking cues</span>
+                      <span className="block text-[11px] text-slate-400">
+                        Turn off for calmer coaching after the corner (less distraction under braking).
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={settings.preCornerCuesEnabled ?? true}
+                      onChange={(next) => onUpdateSettings({ preCornerCuesEnabled: next })}
+                      ariaLabel="Pre-corner braking cues"
+                    />
+                  </label>
+                </div>
+
+                <div
+                  data-testid="quickstart-ptt-tip"
+                  className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-slate-300"
+                >
+                  <strong className="font-semibold text-cyan-300">Tip for steering wheel rigs:</strong>{' '}
+                  Prefer <strong className="text-slate-100">Push-to-Talk</strong> (press <kbd className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[11px] text-cyan-200">V</kbd> or tap the mic button) instead of leaving an open mic — force-feedback wheel noise and pedals can trigger false speech.
                 </div>
               </div>
 
@@ -416,6 +478,14 @@ export function QuickStartModal({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              data-testid="quickstart-skip-btn"
+              className="h-9 rounded-lg px-3 text-xs font-medium text-slate-400 hover:bg-white/[0.04] hover:text-slate-100 transition-colors cursor-pointer"
+            >
+              Skip for now
+            </button>
             {step > 1 && (
               <button
                 type="button"

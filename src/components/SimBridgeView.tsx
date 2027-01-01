@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ChevronDown, ChevronRight, Download, Radio, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Download, Radio, RotateCcw } from 'lucide-react';
 import type {
   CarProfile,
   CoachSettings,
@@ -13,6 +13,7 @@ import { SIM_GAMES } from '../data/circuitsAndCars';
 import type { AutoDetectedSession } from '../engine/autoDetect';
 import type { SessionPhaseOverride } from '../engine/sessionPhase';
 import type { SimScenarioFault } from '../engine/telemetrySimulator';
+import { buildSupportDiagnosticsReport } from '../engine/coachingExperience';
 
 interface SimBridgeViewProps {
   selectedSim: SimGameId;
@@ -42,6 +43,7 @@ interface SimBridgeViewProps {
   onTriggerFault?: (fault: SimScenarioFault) => void;
   onManualPedalOverride?: (brake: number | null, throttle: number | null) => void;
   onChangeSessionPhaseOverride?: (mode: SessionPhaseOverride) => void;
+  desktopBundleAvailable?: boolean;
 }
 
 type BindTarget = 'steering' | 'throttle' | 'brake' | 'clutch' | null;
@@ -101,6 +103,7 @@ export function SimBridgeView({
   selectedSim,
   track,
   car,
+  settings,
   wsConnected,
   externalStreamActive = false,
   simStatus,
@@ -120,8 +123,10 @@ export function SimBridgeView({
   onTriggerFault,
   onManualPedalOverride,
   onChangeSessionPhaseOverride,
+  desktopBundleAvailable = false,
 }: SimBridgeViewProps) {
   const [packetStatus, setPacketStatus] = useState<string | null>(null);
+  const [diagCopied, setDiagCopied] = useState(false);
   const [detectedFolder, setDetectedFolder] = useState<{
     checked: boolean;
     lmuDetected: boolean;
@@ -518,6 +523,68 @@ export function SimBridgeView({
             <p data-testid="lmu-legality-card" className="text-xs text-emerald-300/90">
               ✓ Read-only telemetry — zero DLL injection, safe for online racing.
             </p>
+            <p className="text-xs text-slate-400">
+              {wsConnected
+                ? 'Auto-reconnect active — recovers silently if your sim restarts or wakes from sleep.'
+                : 'Reconnecting to local telemetry bridge automatically in the background…'}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="copy-diagnostics-btn"
+                onClick={async () => {
+                  const report = buildSupportDiagnosticsReport({
+                    simStatus,
+                    externalStreamActive: Boolean(externalStreamActive),
+                    isLiveRunning: false,
+                    settings,
+                    trackName: track.name,
+                    carName: car.name,
+                    viewport: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown',
+                    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+                  });
+                  try {
+                    await navigator.clipboard.writeText(report);
+                    setDiagCopied(true);
+                    window.setTimeout(() => setDiagCopied(false), 1800);
+                  } catch {
+                    setDiagCopied(false);
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.07] cursor-pointer whitespace-nowrap"
+              >
+                {diagCopied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-slate-400" />}
+                <span>{diagCopied ? 'Copied Diagnostics' : 'Copy Diagnostics'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="export-diagnostics-btn"
+                onClick={() => {
+                  const report = buildSupportDiagnosticsReport({
+                    simStatus,
+                    externalStreamActive: Boolean(externalStreamActive),
+                    isLiveRunning: false,
+                    settings,
+                    trackName: track.name,
+                    carName: car.name,
+                    viewport: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown',
+                    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+                  });
+                  const blob = new Blob([report], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'apex-engineer-diagnostics.txt';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-slate-200 hover:bg-white/[0.07] cursor-pointer whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <span>Export Log</span>
+              </button>
+            </div>
 
             {isRemotePreview && (
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
@@ -533,23 +600,48 @@ export function SimBridgeView({
               Run <code className="font-mono text-slate-200">ApexEngineer.exe</code> locally for automatic LMU, rF2, and ACC telemetry with no browser tabs or setup scripts.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="/api/download-desktop-bundle"
-                download="ApexEngineer-Windows.zip"
-                data-testid="download-desktop-zip-btn"
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download for Windows (.zip)</span>
-              </a>
-              <a
-                href="/api/bridge/script"
-                download="apex-engineer-bridge.mjs"
-                className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors whitespace-nowrap"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Bridge Script (.mjs)</span>
-              </a>
+              {desktopBundleAvailable ? (
+                <>
+                  <a
+                    href="/api/download-desktop-bundle"
+                    download="ApexEngineer-Windows.zip"
+                    data-testid="download-desktop-zip-btn"
+                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Download for Windows (.zip)</span>
+                  </a>
+                  <a
+                    href="/api/bridge/script"
+                    download="apex-engineer-bridge.mjs"
+                    className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Bridge Script (.mjs)</span>
+                  </a>
+                </>
+              ) : (
+                <>
+                  <a
+                    href="/api/bridge/script"
+                    download="apex-engineer-bridge.mjs"
+                    data-testid="download-bridge-script-btn"
+                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Download Bridge Script (.mjs)</span>
+                  </a>
+                  <button
+                    type="button"
+                    disabled
+                    data-testid="download-desktop-zip-btn"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-500 cursor-not-allowed whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Windows .zip not built on server</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={handleTestLink}
@@ -560,6 +652,11 @@ export function SimBridgeView({
                 <span>{isCheckingLink ? 'Scanning…' : 'Scan / Test Link'}</span>
               </button>
             </div>
+            {!desktopBundleAvailable && (
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Portable <code className="font-mono text-slate-300">ApexEngineer.exe</code> is built locally with <code className="font-mono text-slate-300">npm run build:release</code>. Use the Bridge Script (<code className="font-mono text-slate-300">.mjs</code>) above for immediate live telemetry.
+              </p>
+            )}
 
             {detectedFolder.checked && (
               <p className="text-[11px] text-slate-400" data-testid="detected-sim-folder">

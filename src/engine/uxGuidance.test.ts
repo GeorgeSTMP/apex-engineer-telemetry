@@ -206,3 +206,56 @@ test('getSpotterBarState flags left, right, three-wide, and closing traffic accu
   assert.equal(closing.headline, 'FASTER CAR CLOSING');
 });
 
+test('getSimConnectionDiagnostic separates standby preview, demo, live, and LMU plugin fix states', async () => {
+  const { getSimConnectionDiagnostic } = await import('./uxGuidance');
+  const baseStatus = {
+    gameRunning: false,
+    simId: null as null,
+    gameName: null as null,
+    connectionState: 'offline' as const,
+    source: 'none' as const,
+    telemetryQuality: 'none' as const,
+    lastPacketAtMs: null as null,
+    rawTrackName: null as null,
+    rawCarName: null as null,
+  };
+
+  const standby = getSimConnectionDiagnostic(baseStatus, false, false);
+  assert.equal(standby.mode, 'standby');
+  assert.equal(standby.isSampleData, true);
+  assert.equal(standby.badge, 'Preview Data');
+
+  const demo = getSimConnectionDiagnostic(baseStatus, false, true);
+  assert.equal(demo.mode, 'demo');
+  assert.equal(demo.isSampleData, true);
+
+  const lmuMissing = getSimConnectionDiagnostic(
+    {
+      ...baseStatus,
+      gameRunning: true,
+      simId: 'lmu',
+      gameName: 'Le Mans Ultimate',
+      connectionState: 'menus',
+      source: 'none',
+    },
+    false,
+    false
+  );
+  assert.equal(lmuMissing.mode, 'lmu_waiting_plugin');
+  assert.ok(lmuMissing.fixSteps && lmuMissing.fixSteps.length >= 2);
+
+  const live = getSimConnectionDiagnostic(
+    {
+      ...baseStatus,
+      gameRunning: true,
+      simId: 'lmu',
+      gameName: 'Le Mans Ultimate',
+      connectionState: 'on_track',
+      source: 'shared-memory',
+    },
+    true,
+    false
+  );
+  assert.equal(live.mode, 'live');
+  assert.equal(live.isSampleData, false);
+});

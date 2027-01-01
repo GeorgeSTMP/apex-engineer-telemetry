@@ -103,8 +103,8 @@ test('detectSessionFromTelemetry accurately resolves all 12 official LMU alterna
   }
 });
 
-test('all 30 circuits place Start/Finish on a straight and align every Turn onto a real bend within svgViewBox', () => {
-  assert.equal(TRACKS.length, 30);
+test('all 34 circuits place Start/Finish on a straight and align every Turn onto a real bend within svgViewBox', () => {
+  assert.equal(TRACKS.length, 34);
 
   for (const track of TRACKS) {
     const [vx, vy, vw, vh] = track.svgViewBox.split(' ').map(Number);
@@ -177,6 +177,10 @@ test('detectSessionFromTelemetry accurately resolves newly added LMU vehicles ac
     { carName: 'Kessel Racing Ferrari 488 GTE Evo #57', expectedId: 'ferrari_488_gte_evo' },
     { carName: 'Corvette Racing Chevrolet Corvette C8.R #33', expectedId: 'corvette_c8_r' },
     { carName: 'Northwest AMR Aston Martin Vantage AMR GTE #98', expectedId: 'aston_martin_vantage_gte' },
+    { carName: 'Hendrick Motorsports Chevrolet Camaro ZL1 Garage 56 #24', expectedId: 'garage56_camaro_zl1' },
+    { carName: 'Toyota Gazoo Racing TR010 Hybrid #7', expectedId: 'toyota_gr010' },
+    { carName: 'Team WRT BMW M4 LMGT3 Evo #46', expectedId: 'bmw_m4_gt3' },
+    { carName: 'Heart of Racing Aston Martin Vantage AMR GT3 Evo #27', expectedId: 'aston_martin_gt3' },
   ];
 
   for (const c of cases) {
@@ -192,4 +196,40 @@ test('detectSessionFromTelemetry accurately resolves newly added LMU vehicles ac
       `Unexpected confidence "${res.carConfidence}" for "${c.carName}"`
     );
   }
+});
+
+test('detectSessionFromTelemetry resolves LMU v1.5 US Track Pack 3 and Bahrain Endurance layouts', () => {
+  const cases: Array<{ trackName: string; trackLengthKm?: number; expectedId: string }> = [
+    { trackName: 'Watkins Glen International Grand Prix', expectedId: 'watkins_glen' },
+    { trackName: 'Watkins Glen Boot', expectedId: 'watkins_glen' },
+    { trackName: 'Watkins Glen International Short', expectedId: 'watkins_glen_short' },
+    { trackName: 'Indianapolis Motor Speedway Road Course', expectedId: 'indianapolis_road' },
+    { trackName: 'IMS Road Course', expectedId: 'indianapolis_road' },
+    { trackName: 'Bahrain International Circuit Endurance', trackLengthKm: 6.299, expectedId: 'bahrain_endurance' },
+  ];
+
+  for (const c of cases) {
+    const res = detectSessionFromTelemetry({
+      simId: 'lmu',
+      trackName: c.trackName,
+      trackLengthKm: c.trackLengthKm,
+    });
+    assert.equal(res.track?.id, c.expectedId, `Failed matching "${c.trackName}" -> got ${res.track?.id}`);
+    assert.equal(res.unmatchedTrack, false);
+  }
+});
+
+test('detectSessionFromTelemetry preserves future unknown named tracks instead of falsely snapping by length', () => {
+  const res = detectSessionFromTelemetry({
+    simId: 'lmu',
+    trackName: 'Kyalami Grand Prix Circuit',
+    trackLengthKm: 4.522,
+    carName: '2027 Acura ARX-06 GTP',
+  });
+
+  assert.equal(res.track, null);
+  assert.equal(res.unmatchedTrack, true);
+  assert.equal(res.rawTrackName, 'Kyalami Grand Prix Circuit');
+  assert.equal(res.car?.carClass, 'Hypercar');
+  assert.equal(res.rawCarName, '2027 Acura ARX-06 GTP');
 });

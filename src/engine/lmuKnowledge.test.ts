@@ -107,17 +107,19 @@ test('Full 34-car LMU roster covers all 5 classes and enforces No-ABS & Brake Mi
   const lmp3s = CARS.filter((c) => c.carClass === 'LMP3');
   const gt3s = CARS.filter((c) => c.carClass === 'LMGT3');
   const gtes = CARS.filter((c) => c.carClass === 'GTE');
+  const g56s = CARS.filter((c) => c.carClass === 'Garage 56');
 
-  assert.equal(CARS.length, 34);
+  assert.equal(CARS.length, 35);
   assert.equal(hypercars.length, 14);
   assert.equal(lmp2s.length, 2);
   assert.equal(lmp3s.length, 4);
   assert.equal(gt3s.length, 10);
   assert.equal(gtes.length, 4);
+  assert.equal(g56s.length, 1);
 
   const sampleFrame = makeFrame();
 
-  for (const car of [...hypercars, ...lmp2s, ...lmp3s, ...gtes]) {
+  for (const car of [...hypercars, ...lmp2s, ...lmp3s, ...gtes, ...g56s]) {
     assert.equal(car.defaultSetup.absLevel, 0, `${car.name} must default absLevel to 0`);
     const rules = getLmuCarClassRules(car.carClass);
     assert.equal(rules.hasAbs, false);
@@ -178,6 +180,9 @@ test('Full 34-car LMU roster covers all 5 classes and enforces No-ABS & Brake Mi
   assert.equal(normalizeCarClass('LMGT3'), 'LMGT3');
   assert.equal(normalizeCarClass('Porsche 911 RSR-19 GTE'), 'GTE');
   assert.equal(normalizeCarClass('LMH'), 'Hypercar');
+  assert.equal(normalizeCarClass('Chevrolet Camaro ZL1 Garage 56'), 'Garage 56');
+  assert.equal(getLmuCarClassRules('Garage 56').hasVirtualEnergy, false);
+  assert.equal(getLmuCarClassRules('Garage 56').hasAdjustableFrontWing, false);
 });
 
 test('LMU system knowledge covers full weekend flow, VE%, No Tire Warmers, MFD pits, and multiclass rules', () => {

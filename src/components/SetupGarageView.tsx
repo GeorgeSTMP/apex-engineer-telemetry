@@ -522,7 +522,7 @@ export function SetupGarageView({
               onClick={onOpenPitWall}
               className="text-slate-400 hover:text-slate-200 cursor-pointer whitespace-nowrap transition-colors"
             >
-              Pit Plan on Pit Wall →
+              Back to Coach →
             </button>
           )}
         </div>
@@ -534,10 +534,10 @@ export function SetupGarageView({
           <section className="rounded-xl border border-white/[0.06] bg-[#101520] p-5 lg:col-span-5">
             <div>
               <h1 className="font-display text-xl font-bold tracking-tight text-slate-100">
-                Smart Setup Engineer
+                Setup Coach
               </h1>
               <p className="mt-1 text-xs text-slate-400">
-                Describe how the car feels and apply targeted clicks matched to your telemetry.
+                Tell your coach how the car feels — get clear click changes in plain English.
               </p>
             </div>
 

@@ -22,18 +22,18 @@ interface TopBarProps {
 }
 
 const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
-  { id: 'pitwall', label: 'Pit Wall' },
+  { id: 'pitwall', label: 'Coach' },
   { id: 'cockpit', label: 'Drive HUD' },
-  { id: 'telemetry', label: 'Telemetry' },
-  { id: 'progress', label: 'Driver DNA' },
+  { id: 'telemetry', label: 'Lap Analysis' },
+  { id: 'progress', label: 'Progress' },
   { id: 'bridge', label: 'Car Setup' },
 ];
 
 const VIEW_TITLES: Record<AppView, string> = {
-  pitwall: 'Pit Wall',
+  pitwall: 'AI Race Coach',
   cockpit: 'Drive HUD',
-  telemetry: 'Telemetry',
-  progress: 'Driver DNA',
+  telemetry: 'Lap Analysis',
+  progress: 'Progress',
   bridge: 'Car Setup',
 };
 

@@ -86,10 +86,34 @@ export const LMU_CAR_CLASS_RULES: Record<LmuCarClass, LmuCarClassRules> = {
     stintEnergyRule:
       'Pure fuel-limited stint (no Virtual Energy, no ABS). Higher aero/power than LMGT3 — manage TC and cold-tire braking carefully.',
   },
+  'Garage 56': {
+    carClass: 'Garage 56',
+    hasAbs: false,
+    hasVirtualEnergy: false,
+    hasHybridBattery: false,
+    hasBrakeMigration: false,
+    hasDualTractionControl: true,
+    hasAdjustableFrontWing: false,
+    optimalTireTempRangeC: [78, 95],
+    lockupPreventionRule:
+      'NO ABS on Garage 56 (Chevrolet Camaro ZL1). Heavy stock-car mass with carbon brakes — manage front lockups via Brake Bias rearward and smooth progressive pedal release, NEVER recommend ABS.',
+    stintEnergyRule:
+      'Pure fuel-limited invitational stint (~125L tank, no Virtual Energy, no hybrid). Manage 5.8L V8 fuel burn and rear tire heat on long straights.',
+  },
 };
 
 export function normalizeCarClass(raw?: string | null): LmuCarClass {
   const s = (raw ?? '').trim().toLowerCase();
+  if (
+    s.includes('garage 56') ||
+    s.includes('garage56') ||
+    s.includes('g56') ||
+    s.includes('camaro') ||
+    s.includes('nascar') ||
+    s.includes('hendrick')
+  ) {
+    return 'Garage 56';
+  }
   if (
     s.includes('lmp3') ||
     s.includes('ligier') ||
@@ -158,6 +182,13 @@ export function getClassFuelConfig(rawClass?: string | null): ClassFuelConfig {
         startFuelLiters: 56,
         burnRefLongLiters: 4.5,
         burnRefShortLiters: 2.5,
+      };
+    case 'Garage 56':
+      return {
+        tankCapacityLiters: 125,
+        startFuelLiters: 72,
+        burnRefLongLiters: 6.4,
+        burnRefShortLiters: 3.6,
       };
     case 'LMGT3':
     default:

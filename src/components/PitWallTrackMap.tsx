@@ -30,6 +30,7 @@ interface PitWallTrackMapProps {
   selectedCarId: string;
   onSelectCarId: (carId: string) => void;
   rejoinPct?: number | null;
+  dataMode?: 'live' | 'demo' | 'standby';
 }
 
 const SIZE_OPTIONS: Array<{ id: PitWallMapSize; short: string; label: string }> = [
@@ -81,6 +82,9 @@ function getCarMarkerPalette(tracked: PitWallTrackedCar): {
   if (tracked.carClass === 'LMGT3') {
     return { fill: '#34D399', stroke: '#090B10', ring: null };
   }
+  if (tracked.carClass === 'Garage 56') {
+    return { fill: '#E879F9', stroke: '#090B10', ring: null };
+  }
   return { fill: '#FB923C', stroke: '#090B10', ring: null };
 }
 
@@ -96,6 +100,7 @@ export function PitWallTrackMap({
   selectedCarId,
   onSelectCarId,
   rejoinPct = null,
+  dataMode = 'live',
 }: PitWallTrackMapProps) {
   const [viewMode, setViewMode] = useState<PitWallMapViewMode>('circuit');
   const [zoomFactor, setZoomFactor] = useState<number>(2.5);
@@ -181,8 +186,24 @@ export function PitWallTrackMap({
             {Math.round(track.lengthKm * 1000)}m
           </span>
           <span className="text-slate-400" aria-hidden="true">·</span>
-          <span className="font-mono text-[11px] tabular-nums text-cyan-300 whitespace-nowrap" data-testid="map-cars-count">
-            {roster.length} {roster.length === 1 ? 'car' : 'cars'} tracked
+          <span
+            className={`font-mono text-[11px] tabular-nums whitespace-nowrap ${
+              dataMode === 'standby' ? 'text-slate-400' : 'text-cyan-300'
+            }`}
+            data-testid="map-cars-count"
+          >
+            {roster.length}{' '}
+            {dataMode === 'standby'
+              ? roster.length === 1
+                ? 'sample car'
+                : 'sample cars'
+              : dataMode === 'demo'
+                ? roster.length === 1
+                  ? 'demo car'
+                  : 'demo cars'
+                : roster.length === 1
+                  ? 'car tracked'
+                  : 'cars tracked'}
           </span>
         </div>
 
@@ -202,6 +223,7 @@ export function PitWallTrackMap({
                   { id: 'LMP3', label: 'P3' },
                   { id: 'LMGT3', label: 'GT3' },
                   { id: 'GTE', label: 'GTE' },
+                  { id: 'Garage 56', label: 'G56' },
                 ] as Array<{ id: MapClassFilter; label: string }>
               )
                 .filter((opt) => opt.id === 'all' || availableClasses.has(opt.id))
@@ -602,6 +624,9 @@ export function PitWallTrackMap({
         <span className="text-violet-400">▸ P3</span>
         <span className="text-emerald-400">▸ GT3</span>
         <span className="text-amber-300">▸ GTE</span>
+        {availableClasses.has('Garage 56') && (
+          <span className="text-fuchsia-400">▸ G56</span>
+        )}
         <span className="text-rose-400">▸ Alongside</span>
         <span className="text-slate-400">▸ PIT</span>
       </div>

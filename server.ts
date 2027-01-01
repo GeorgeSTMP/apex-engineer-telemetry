@@ -2589,39 +2589,59 @@ async function startServer() {
   }
 
   // Health check & live Gemini API key / rate-limit / simulator status
+  const findDesktopReleaseDir = () => {
+    const releaseCandidates = [
+      path.join(process.cwd(), 'release', 'ApexEngineer'),
+      path.join(runtimeDir, 'release', 'ApexEngineer'),
+      path.join(runtimeDir, '..', 'release', 'ApexEngineer'),
+    ];
+    return releaseCandidates.find(
+      (d) =>
+        fs.existsSync(path.join(d, 'ApexEngineer.exe')) ||
+        fs.existsSync(path.join(d, '02_START_APEX_ENGINEER.bat'))
+    );
+  };
+
   app.get('/api/health', (_req, res) => {
     const aiSnapshot = getAiStatusSnapshot();
     res.json({
       ok: true,
       ...aiSnapshot,
       wsClients: telemetryClients.size,
+      desktopBundleAvailable: Boolean(findDesktopReleaseDir()),
       lastSessionPayload,
       simStatus: currentSimStatus,
     });
   });
 
   // 1-click portable Windows Desktop App bundle (.zip, zero npm install required)
-  app.get('/api/download-desktop-bundle', (_req, res) => {
+  app.get('/api/download-desktop-bundle', (req, res) => {
     try {
-      const releaseCandidates = [
-        path.join(process.cwd(), 'release', 'ApexEngineer'),
-        path.join(runtimeDir, 'release', 'ApexEngineer'),
-        path.join(runtimeDir, '..', 'release', 'ApexEngineer'),
-      ];
-      const releaseDir = releaseCandidates.find(
-        (d) =>
-          fs.existsSync(path.join(d, 'ApexEngineer.exe')) ||
-          fs.existsSync(path.join(d, '02_START_APEX_ENGINEER.bat'))
-      );
+      const releaseDir = findDesktopReleaseDir();
 
       if (!releaseDir) {
-        res.status(404).json({
-          error: 'Desktop release bundle not found on server. Run npm run build:release first.',
-        });
+        const message =
+          'Desktop release bundle not found on server. Run npm run build:release locally or download the Bridge Script (.mjs) from Connect Sim.';
+        if (req.accepts('html') && !req.accepts('json')) {
+          res
+            .status(404)
+            .type('html')
+            .send(
+              `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ApexEngineer Windows Bundle</title><style>body{background:#0b0f17;color:#e2e8f0;font-family:system-ui,sans-serif;max-width:560px;margin:12vh auto;padding:24px;line-height:1.5}a{color:#22d3ee}</style></head><body><h1>Windows Bundle Not Available Here</h1><p>${message}</p><p><a href="/">Return to ApexEngineer</a> · <a href="/api/bridge/script" download="apex-engineer-bridge.mjs">Download Bridge Script (.mjs)</a></p></body></html>`
+            );
+          return;
+        }
+        res.status(404).json({ error: message });
         return;
       }
 
       const entries: Array<{ zipPath: string; data: Buffer }> = [];
+      const helperRootFiles = new Set([
+        '00_ADD_API_KEY_HERE.txt',
+        '02_START_APEX_ENGINEER.bat',
+        '03_START_LMU_BRIDGE.bat',
+        'Create_Desktop_Shortcut.bat',
+      ]);
       const walkDir = (dir: string, relPrefix: string) => {
         for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
           if (item.name === '.nodejs' || item.name === '.nodejs_tmp' || item.name === 'node_modules') {
@@ -2632,8 +2652,9 @@ async function startServer() {
           if (item.isDirectory()) {
             walkDir(full, rel);
           } else if (item.isFile()) {
+            const targetRel = !relPrefix && helperRootFiles.has(item.name) ? `tools/${item.name}` : rel;
             entries.push({
-              zipPath: `ApexEngineer/${rel}`,
+              zipPath: `ApexEngineer/${targetRel}`,
               data: fs.readFileSync(full),
             });
           }

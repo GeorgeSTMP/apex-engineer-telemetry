@@ -148,8 +148,8 @@ const DEFAULT_SETTINGS: CoachSettings = {
   geminiVoiceName: 'Fenrir',
   language: 'en',
   focusMode: 'all',
-  radioProtocol: 'pro_terse',
-  preCornerCuesEnabled: true,
+  radioProtocol: 'endurance_calm',
+  preCornerCuesEnabled: false,
   racecraftAlertsEnabled: true,
   multiclassTrafficEnabled: true,
   tireAlertsEnabled: true,
@@ -339,8 +339,20 @@ export default function App() {
     useState<EngineerSettingsModalSection>('profiles');
   const [sessionPopoverOpen, setSessionPopoverOpen] = useState<boolean>(false);
   const [selectedSim, setSelectedSim] = useState<SimGameId>('lmu');
-  const [selectedTrackId, setSelectedTrackId] = useState<string>('lemans');
-  const [selectedCarId, setSelectedCarId] = useState<string>('porsche_963');
+  const initialParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialTrackParam = initialParams?.get('track');
+  const initialCarParam = initialParams?.get('car');
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(() =>
+    initialTrackParam && TRACKS.some((t) => t.id === initialTrackParam)
+      ? initialTrackParam
+      : 'lemans'
+  );
+  const [selectedCarId, setSelectedCarId] = useState<string>(() =>
+    initialCarParam && CARS.some((c) => c.id === initialCarParam)
+      ? initialCarParam
+      : 'porsche_963'
+  );
   const [isLiveRunning, setIsLiveRunning] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [autoDetectEnabled, setAutoDetectEnabled] = useState<boolean>(true);
@@ -385,7 +397,14 @@ export default function App() {
   const [autonomyLog, setAutonomyLog] = useState<AutonomyActionLog[]>([]);
   const [isAskingEngineer, setIsAskingEngineer] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [isQuickStartOpen, setIsQuickStartOpen] = useState<boolean>(false);
+  const [isQuickStartOpen, setIsQuickStartOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('apex_engineer_onboarding_done_v1') !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
 
   const [frame, setFrame] = useState<TelemetryFrame>(() => ({
@@ -661,6 +680,7 @@ export default function App() {
 
   const [aiStatusState, setAiStatusState] = useState<AiStatusState>(INITIAL_AI_STATUS);
   const [aiStatusLoaded, setAiStatusLoaded] = useState<boolean>(false);
+  const [desktopBundleAvailable, setDesktopBundleAvailable] = useState<boolean>(false);
   const [aiBannerDismissedForStatus, setAiBannerDismissedForStatus] = useState<string | null>(null);
   const [aiClockMs, setAiClockMs] = useState<number>(() => Date.now());
   const [isRecheckingAi, setIsRecheckingAi] = useState<boolean>(false);
@@ -937,6 +957,9 @@ export default function App() {
       const resp = await fetch('/api/health');
       if (!resp.ok) return;
       const data = await resp.json();
+      if (typeof data.desktopBundleAvailable === 'boolean') {
+        setDesktopBundleAvailable(data.desktopBundleAvailable);
+      }
       if (data.simStatus && typeof data.simStatus === 'object') {
         setSimStatus(data.simStatus as SimConnectionStatus);
       }
@@ -1045,6 +1068,29 @@ export default function App() {
           },
           false
         );
+      } else if (detected.unmatchedTrack || detected.unmatchedCar) {
+        const rawNote = [
+          detected.unmatchedCar && detected.rawCarName ? `car "${detected.rawCarName}"` : null,
+          detected.unmatchedTrack && detected.rawTrackName ? `track "${detected.rawTrackName}"` : null,
+        ]
+          .filter(Boolean)
+          .join(' and ');
+        if (rawNote) {
+          pushCallout(
+            {
+              id: `autodetect-raw-${detected.rawTrackName ?? ''}-${detected.rawCarName ?? ''}`,
+              timestampMs: Date.now(),
+              lapNumber: 1,
+              cornerName: 'Auto-Detect',
+              severity: 'info',
+              category: 'strategy',
+              message: `New sim content detected (${rawNote}). Live telemetry is still reading normally — select the closest baseline track/car if needed.`,
+              spoken: false,
+              source: 'realtime-engine',
+            },
+            false
+          );
+        }
       }
     },
     [pushCallout]
@@ -1553,7 +1599,7 @@ export default function App() {
         id: appliedAction.id,
         timestampMs: now,
         lapNumber: latestLapRef.current,
-        cornerName: formatCornerLabel(activeCornerRef.current, 'en', 'Pit Wall'),
+        cornerName: formatCornerLabel(activeCornerRef.current, 'en', 'Coach'),
         severity: 'info',
         category: 'strategy',
         message: calloutMessage,
@@ -1917,6 +1963,35 @@ export default function App() {
     if (isLiveRunning) {
       setIsLiveRunning(false);
       stopAllRadioSpeech();
+      if (!externalStreamActive) {
+        overridesRef.current = {
+          ...createInitialOverrides(),
+          soloMode: sessionGridModeRef.current === 'solo',
+        };
+        setActiveFault('none');
+        setFrame({
+          ...sampleLap.frames[0],
+          timestampMs: Date.now(),
+          lapNumber: 1,
+          lapDistPct: 0,
+          speedKmh: 0,
+          rpm: 1100,
+          gear: 0,
+          throttle: 0,
+          brake: 0,
+          clutch: 0,
+          steeringRad: 0,
+          latG: 0,
+          longG: 0,
+          deltaSec: 0,
+          fuelLiters: getClassFuelConfig(car.carClass).startFuelLiters,
+          ...(car.carClass === 'Hypercar' ? { virtualEnergyPct: 92 } : {}),
+          tireTempC: { fl: 82, fr: 82, rl: 80, rr: 80 },
+          tireWearPct: { fl: 100, fr: 100, rl: 100, rr: 100 },
+          opponents:
+            sessionGridModeRef.current === 'solo' ? [] : createInitialOpponents(track, car, 0, 0),
+        });
+      }
     } else {
       unlockAudioPlayback();
       setAudioUnlocked(true);
@@ -2136,6 +2211,19 @@ export default function App() {
       skillTier: isNew ? 'newcomer' : prev.skillTier === 'newcomer' ? 'competitive' : prev.skillTier,
       primaryGoal: isNew ? 'consistency' : 'pace',
     }));
+    setSettings((prev) => ({
+      ...prev,
+      ...(isNew
+        ? {
+            radioProtocol: 'endurance_calm' as RadioProtocol,
+            preCornerCuesEnabled: false,
+            verbosity: 'minimal' as CoachSettings['verbosity'],
+          }
+        : {
+            radioProtocol: 'coaching_detail' as RadioProtocol,
+            preCornerCuesEnabled: true,
+          }),
+    }));
     pushCallout(
       {
         id: `profile-mode-${Date.now()}`,
@@ -2192,7 +2280,7 @@ export default function App() {
         id: `undo-auto-${Date.now()}`,
         timestampMs: Date.now(),
         lapNumber: frame.lapNumber,
-        cornerName: 'Pit Wall',
+        cornerName: 'Coach',
         severity: 'info',
         category: 'strategy',
         message: `Reverted Auto-Apply: ${action.title} restored to ${action.previousValue}${unitSuffix}.`,
@@ -2419,7 +2507,7 @@ export default function App() {
           id: `eng-err-${Date.now()}`,
           timestampMs: Date.now(),
           lapNumber: frame.lapNumber,
-          cornerName: 'Pit Wall',
+          cornerName: 'Coach',
           severity: 'warning',
           category: 'engineer',
           message:
@@ -3181,6 +3269,7 @@ export default function App() {
         aiTone={aiDisplay.tone}
         aiStatusLoaded={aiStatusLoaded}
         readiness={readiness}
+        desktopBundleAvailable={desktopBundleAvailable}
         sessionPopoverOpen={sessionPopoverOpen}
         onToggleSessionPopover={() => setSessionPopoverOpen((v) => !v)}
         onOpenSimBridge={() => {
@@ -3285,7 +3374,7 @@ export default function App() {
                     onChange={(e) => setSelectedCarId(e.target.value)}
                     className="h-8 max-w-[185px] truncate rounded-lg border border-white/[0.08] bg-[#090C12] px-2 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
                   >
-                    {(['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE'] as const).map((cls) => {
+                    {(['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE', 'Garage 56'] as const).map((cls) => {
                       const classCars = CARS.filter((c) => c.carClass === cls);
                       if (classCars.length === 0) return null;
                       return (
@@ -3668,12 +3757,20 @@ export default function App() {
           onTriggerFault: handleTriggerFault,
           onManualPedalOverride: handleManualPedalOverride,
           onChangeSessionPhaseOverride: setSessionPhaseOverride,
+          desktopBundleAvailable,
         }}
       />
 
       <QuickStartModal
         isOpen={isQuickStartOpen}
-        onClose={() => setIsQuickStartOpen(false)}
+        onClose={() => {
+          try {
+            window.localStorage.setItem('apex_engineer_onboarding_done_v1', '1');
+          } catch {
+            // Ignore storage errors
+          }
+          setIsQuickStartOpen(false);
+        }}
         selectedSim={selectedSim}
         onSelectSim={setSelectedSim}
         driverProfile={driverProfile}
@@ -3684,6 +3781,7 @@ export default function App() {
         externalStreamActive={externalStreamActive}
         isLiveRunning={isLiveRunning}
         readiness={readiness}
+        desktopBundleAvailable={desktopBundleAvailable}
         onToggleLive={handleToggleLive}
         onTestAudio={handleTestEngineerCallout}
         onOpenSimBridge={() => {

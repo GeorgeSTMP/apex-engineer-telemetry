@@ -548,8 +548,8 @@ export function TelemetryLabView({
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="font-display text-2xl font-bold tracking-tight text-slate-100">
                 {lapSource === 'live'
-                  ? 'Real-Time Live Telemetry'
-                  : 'Telemetry Trace & Corner Analysis'}
+                  ? 'Live Lap Analysis'
+                  : 'Lap Analysis & Corner Coaching'}
               </h1>
               {isLiveActive && (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-400 tabular-nums">
@@ -1268,40 +1268,58 @@ export function TelemetryLabView({
           </div>
         </div>
 
-        {/* Compact 1-line Priority Corner Drills (click zooms trace straight into corner) */}
-        {skillMetrics.topLossDrills.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-slate-400 shrink-0">
-              <Target className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span>Focus</span>
-            </span>
-            {skillMetrics.topLossDrills.map((drill, idx) => {
-              const isSelected = drill.cornerId === selectedCorner?.id;
-              return (
-                <button
-                  key={drill.cornerId}
-                  type="button"
-                  title={drill.actionDrill}
-                  onClick={() => {
-                    setSelectedCornerId(drill.cornerId);
-                    setTraceScope('corner');
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-cyan-500/15 text-cyan-200 font-medium'
-                      : 'bg-white/[0.03] text-slate-300 hover:bg-white/[0.07] hover:text-white'
-                  }`}
+        {/* Compact Priority Corner Drills + 1-line plain-English takeaway */}
+        {skillMetrics.topLossDrills.length > 0 && (() => {
+          const activeDrill =
+            skillMetrics.topLossDrills.find((d) => d.cornerId === selectedCorner?.id) ??
+            skillMetrics.topLossDrills[0];
+          return (
+            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-400 shrink-0">
+                  <Target className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  <span>Focus</span>
+                </span>
+                {skillMetrics.topLossDrills.map((drill, idx) => {
+                  const isSelected = drill.cornerId === selectedCorner?.id;
+                  return (
+                    <button
+                      key={drill.cornerId}
+                      type="button"
+                      title={drill.actionDrill}
+                      onClick={() => {
+                        setSelectedCornerId(drill.cornerId);
+                        setTraceScope('corner');
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-cyan-500/15 text-cyan-200 font-medium'
+                          : 'bg-white/[0.03] text-slate-300 hover:bg-white/[0.07] hover:text-white'
+                      }`}
+                    >
+                      <span className="text-slate-500">#{idx + 1}</span>
+                      <span>T{drill.cornerNumber} {drill.cornerName}</span>
+                      <span className="font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
+                        +{drill.timeLostSec.toFixed(2)}s
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {activeDrill && (
+                <p
+                  data-testid="telemetry-plain-coach-tip"
+                  className="text-[13px] leading-snug text-slate-200"
                 >
-                  <span className="text-slate-500">#{idx + 1}</span>
-                  <span>T{drill.cornerNumber} {drill.cornerName}</span>
-                  <span className="font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
-                    +{drill.timeLostSec.toFixed(2)}s
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+                  <span className="font-semibold text-cyan-300">
+                    T{activeDrill.cornerNumber} Coach Tip:
+                  </span>{' '}
+                  {activeDrill.actionDrill}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Corner Selector (Wraps cleanly with zero horizontal clipping) */}
         <div className="mt-4 flex items-center gap-2">
@@ -1309,7 +1327,7 @@ export function TelemetryLabView({
             Corners
           </span>
           <div
-            className="flex flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1"
+            className="flex flex-1 flex-wrap items-center gap-1.5"
             role="tablist"
             aria-label="Circuit corners"
           >

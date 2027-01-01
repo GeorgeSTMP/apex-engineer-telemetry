@@ -11,6 +11,7 @@ import {
   Check,
   PictureInPicture2,
   AlertTriangle,
+  Smartphone,
 } from 'lucide-react';
 import type {
   CarProfile,
@@ -28,6 +29,7 @@ import { computeShiftLights } from '../engine/hmiAudio';
 import { buildGlanceableCue, getDeltaGlowState, getSpotterBarState } from '../engine/uxGuidance';
 import { playEarcon } from '../utils/radioAudio';
 import type { LiveVoiceStatus, LiveVoiceTurnPhase } from '../utils/liveVoiceClient';
+import { CompanionHudModal } from './CompanionHudModal';
 
 export interface LivePedalTraceSample {
   throttle: number;
@@ -88,6 +90,7 @@ export function CockpitHudView({
   onConfirmPitCall,
 }: CockpitHudViewProps) {
   const [questionInput, setQuestionInput] = useState('');
+  const [companionOpen, setCompanionOpen] = useState(false);
   const [hudScale, setHudScale] = useState<'90' | '100' | '105'>(() => {
     try {
       const saved = window.localStorage.getItem('apexEngineer.hudScale.v1');
@@ -250,7 +253,7 @@ export function CockpitHudView({
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-xs font-medium text-slate-300 hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Pit Wall</span>
+              <span>Coach</span>
             </button>
           )}
           <div className="min-w-0">
@@ -393,6 +396,16 @@ export function CockpitHudView({
               <span>{isChromelessOverlay ? 'Exit Focus' : 'Focus'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setCompanionOpen(true)}
+            data-testid="hud-companion-qr-btn"
+            title="Scan QR code to open Drive HUD on your phone or tablet"
+            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 font-sans text-xs font-medium text-slate-300 hover:bg-white/[0.07] hover:text-cyan-200 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Phone / Tablet</span>
+          </button>
         </div>
       </div>
 
@@ -858,7 +871,7 @@ export function CockpitHudView({
         </summary>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
-            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">P</kbd> Pit Wall</span>
+            <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">P</kbd> Coach</span>
             <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">T</kbd> Telemetry</span>
             <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">V</kbd> Voice</span>
             <span><kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">M</kbd> Mute</span>
@@ -898,6 +911,15 @@ export function CockpitHudView({
           </div>
         </div>
       </details>
+
+      <CompanionHudModal
+        isOpen={companionOpen}
+        onClose={() => setCompanionOpen(false)}
+        trackId={track.id}
+        carId={car.id}
+        trackName={track.name}
+        carName={car.name}
+      />
     </div>
   );
 }

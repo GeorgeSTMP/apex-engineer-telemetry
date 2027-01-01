@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { CarClass, DriverProfile, TrackProfile } from '../types/telemetry';
 import { CARS, getTrackById } from '../data/circuitsAndCars';
 import { parseImportedDriverProfileJson } from '../engine/releaseUx';
+import { computeThenVsNowSummary } from '../engine/coachingExperience';
 import { Download, RotateCcw, Upload } from 'lucide-react';
 
 interface DriverProgressViewProps {
@@ -14,7 +15,7 @@ interface DriverProgressViewProps {
   onOpenSimBridge?: () => void;
 }
 
-const ALL_CLASSES: CarClass[] = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE'];
+const ALL_CLASSES: CarClass[] = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE', 'Garage 56'];
 
 const CLASS_TEXT: Record<CarClass, string> = {
   Hypercar: 'text-orange-400',
@@ -22,6 +23,7 @@ const CLASS_TEXT: Record<CarClass, string> = {
   LMP3: 'text-violet-400',
   LMGT3: 'text-emerald-400',
   GTE: 'text-amber-300',
+  'Garage 56': 'text-fuchsia-400',
 };
 
 const CLASS_BAR: Record<CarClass, string> = {
@@ -30,6 +32,7 @@ const CLASS_BAR: Record<CarClass, string> = {
   LMP3: 'bg-violet-400',
   LMGT3: 'bg-emerald-400',
   GTE: 'bg-amber-300',
+  'Garage 56': 'bg-fuchsia-400',
 };
 
 export function DriverProgressView({
@@ -139,11 +142,11 @@ export function DriverProgressView({
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-5">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-100">
-            Driver DNA
+            Progress
           </h1>
           <p className="mt-1 text-[13px] text-slate-400">
             <span className="font-medium text-cyan-300 capitalize">{driverProfile.skillTier}</span>
-            {' · '}Long-term telemetry trends across {track.name} and all 5 LMU classes.
+            {' · '}How your braking, consistency, and lap pace are improving at {track.name}.
           </p>
         </div>
 
@@ -213,6 +216,39 @@ export function DriverProgressView({
           )}
         </div>
       </div>
+
+      {/* Then vs Now Compound Memory Summary */}
+      {(() => {
+        const thenVsNow = computeThenVsNowSummary(driverProfile);
+        return (
+          <section
+            data-testid="progress-then-vs-now"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/[0.06] bg-[#0F141E] px-5 py-4"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-cyan-300">Then vs Now</div>
+              <p className="mt-1 text-sm font-medium text-slate-100">{thenVsNow.headline}</p>
+              <p className="mt-0.5 text-xs text-slate-400">{thenVsNow.subline}</p>
+            </div>
+            {thenVsNow.hasComparison && thenVsNow.metrics.length > 0 && (
+              <div className="flex flex-wrap items-center gap-6 font-mono tabular-nums shrink-0">
+                {thenVsNow.metrics.map((m) => (
+                  <div key={m.label}>
+                    <div className="font-sans text-[11px] text-slate-400">{m.label}</div>
+                    <div
+                      className={`mt-0.5 text-base font-bold ${
+                        m.improved ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {m.deltaText}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {importFeedback && (
         <div
@@ -471,12 +507,12 @@ export function DriverProgressView({
           <h2 className="font-display text-base font-semibold text-slate-100">
             Class Mastery
           </h2>
-          <span className="text-xs text-slate-500">Hypercar · LMP2 · LMP3 · LMGT3 · GTE</span>
+          <span className="text-xs text-slate-500">Hypercar · LMP2 · LMP3 · LMGT3 · GTE · Garage 56</span>
         </div>
 
         {ALL_CLASSES.some((cls) => Boolean(driverProfile.classStats?.[cls])) ? (
         <div
-          className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-0 lg:divide-x lg:divide-white/[0.06]"
+          className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-6 lg:gap-0 lg:divide-x lg:divide-white/[0.06]"
           data-testid="progress-class-grid"
         >
           {ALL_CLASSES.map((cls, idx) => {

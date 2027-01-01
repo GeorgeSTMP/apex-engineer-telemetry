@@ -41,6 +41,7 @@ interface SimBridgeModalProps {
   onTriggerFault: (fault: SimScenarioFault) => void;
   onManualPedalOverride: (brake: number | null, throttle: number | null) => void;
   onChangeSessionPhaseOverride: (mode: SessionPhaseOverride) => void;
+  desktopBundleAvailable?: boolean;
 }
 
 interface EngineerSettingsModalProps {
@@ -186,6 +187,7 @@ export function EngineerSettingsModal({
                 onTriggerFault={simBridgeProps.onTriggerFault}
                 onManualPedalOverride={simBridgeProps.onManualPedalOverride}
                 onChangeSessionPhaseOverride={simBridgeProps.onChangeSessionPhaseOverride}
+                desktopBundleAvailable={simBridgeProps.desktopBundleAvailable}
               />
             ) : (
               <EngineerSettingsPanel

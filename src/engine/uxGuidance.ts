@@ -228,3 +228,96 @@ export function getSpotterBarState(frame: TelemetryFrame): SpotterBarState {
   return { left, right, threeWide, closingBehind, headline };
 }
 
+export type SimDiagnosticMode =
+  | 'live'
+  | 'demo'
+  | 'lmu_waiting_plugin'
+  | 'sim_menus'
+  | 'standby';
+
+export interface SimConnectionDiagnostic {
+  mode: SimDiagnosticMode;
+  badge: string;
+  isSampleData: boolean;
+  title: string;
+  detail: string | null;
+  fixSteps: string[] | null;
+}
+
+/**
+ * Classifies the live telemetry link honestly so new users never confuse
+ * standby preview numbers with real car data, and surfaces actionable LMU
+ * Shared Memory plugin guidance when the game runs without sending packets.
+ */
+export function getSimConnectionDiagnostic(
+  simStatus: import('../types/telemetry').SimConnectionStatus | undefined,
+  externalStreamActive: boolean,
+  isLiveRunning: boolean
+): SimConnectionDiagnostic {
+  if (externalStreamActive) {
+    return {
+      mode: 'live',
+      badge: 'Live',
+      isSampleData: false,
+      title: `${simStatus?.gameName ?? 'Simulator'} Connected Live`,
+      detail: null,
+      fixSteps: null,
+    };
+  }
+
+  if (simStatus?.gameRunning) {
+    const isLmuOrRf2 =
+      simStatus.simId === 'lmu' ||
+      simStatus.simId === 'rf2' ||
+      /le mans ultimate|rfactor/i.test(simStatus.gameName ?? '');
+
+    if (
+      isLmuOrRf2 &&
+      simStatus.source === 'none' &&
+      simStatus.connectionState !== 'on_track'
+    ) {
+      return {
+        mode: 'lmu_waiting_plugin',
+        badge: 'Plugin Check',
+        isSampleData: true,
+        title: `${simStatus.gameName ?? 'Le Mans Ultimate'} detected — waiting for telemetry`,
+        detail:
+          'The game is open, but live car packets are not arriving yet. This is usually the read-only shared memory plugin.',
+        fixSteps: [
+          'Confirm rFactor2SharedMemoryMapPlugin64.dll is inside Le Mans Ultimate/Plugins.',
+          'Open UserData/player/CustomPluginVariables.JSON and set Enabled to 1.',
+          'Click Track in LMU so the car loads out of the main menu.',
+        ],
+      };
+    }
+
+    return {
+      mode: 'sim_menus',
+      badge: 'In Menus',
+      isSampleData: true,
+      title: `${simStatus.gameName ?? 'Simulator'} is in Menus`,
+      detail: 'Drive out of the garage onto track to replace preview data with live telemetry.',
+      fixSteps: null,
+    };
+  }
+
+  if (isLiveRunning) {
+    return {
+      mode: 'demo',
+      badge: 'Demo Mode',
+      isSampleData: true,
+      title: 'Practice Demo Active',
+      detail: 'Simulated lap running so you can test live coaching, voice radio, and traces.',
+      fixSteps: null,
+    };
+  }
+
+  return {
+    mode: 'standby',
+    badge: 'Preview Data',
+    isSampleData: true,
+    title: 'Waiting for Simulator',
+    detail: 'Numbers shown right now are a sample preview — connect your sim or start Practice Demo.',
+    fixSteps: null,
+  };
+}

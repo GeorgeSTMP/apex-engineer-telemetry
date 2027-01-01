@@ -1,6 +1,6 @@
 export type SimGameId = 'lmu' | 'acc' | 'iracing' | 'rf2';
 
-export type CarClass = 'Hypercar' | 'LMP2' | 'LMP3' | 'LMGT3' | 'GTE';
+export type CarClass = 'Hypercar' | 'LMP2' | 'LMP3' | 'LMGT3' | 'GTE' | 'Garage 56';
 
 export type SimSessionType = 'practice' | 'qualifying' | 'race' | 'warmup' | 'unknown';
 

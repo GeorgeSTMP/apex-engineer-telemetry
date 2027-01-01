@@ -49,7 +49,12 @@ import type {
   TrackProfile,
 } from '../types/telemetry';
 import { formatCornerLabel, formatDelta } from '../engine/coachRules';
-import { compactCalloutCornerName, isHighWorkloadTraffic } from '../engine/uxGuidance';
+import {
+  compactCalloutCornerName,
+  getSimConnectionDiagnostic,
+  isHighWorkloadTraffic,
+} from '../engine/uxGuidance';
+import { buildTodayGoal } from '../engine/coachingExperience';
 import { calculateRaceFuelAndVe } from '../engine/fuelVeCalculator';
 import { VOICE_PROFILE_DEFS } from '../engine/lmuKnowledge';
 import type { SessionGridMode } from '../engine/lmuSinglePlayer';
@@ -229,7 +234,17 @@ export function PitWallView({
   const [opsTab, setOpsTab] = useState<'strategy' | 'spotter' | 'drills' | 'car'>('strategy');
   const [showAltPlans, setShowAltPlans] = useState(false);
   const [radioOpen, setRadioOpen] = useState(true);
+  const [opsExpandedInStandby, setOpsExpandedInStandby] = useState(false);
+  const [goalVariant, setGoalVariant] = useState(0);
   const [pitConfigOpen, setPitConfigOpen] = useState(false);
+  const simDiagnostic = getSimConnectionDiagnostic(simStatus, externalStreamActive, isLiveRunning);
+  const isOpsExpanded = externalStreamActive || isLiveRunning || opsExpandedInStandby;
+  const todayGoal = buildTodayGoal({
+    profile: driverProfile,
+    skillMetrics,
+    frame,
+    goalVariant,
+  });
   const [mapSize, setMapSize] = useState<PitWallMapSize>(() => {
     if (typeof window === 'undefined') return 'standard';
     try {
@@ -454,15 +469,34 @@ export function PitWallView({
                   {isInGarageNow
                     ? 'Pit Lane'
                     : !externalStreamActive && !isLiveRunning
-                      ? simStatus?.gameRunning
-                        ? 'Waiting in Menus'
-                        : 'Standby'
+                      ? simDiagnostic.mode === 'lmu_waiting_plugin'
+                        ? 'Plugin Check'
+                        : simStatus?.gameRunning
+                          ? 'Waiting in Menus'
+                          : 'Standby'
                       : frame.flagState === 'yellow'
                         ? 'Yellow Flag'
                         : frame.flagState === 'blue'
                           ? 'Blue Flag'
                           : 'Green Track'}
                 </span>
+                {simDiagnostic.isSampleData && (
+                  <>
+                    <span className="text-slate-500" aria-hidden="true">·</span>
+                    <span
+                      data-testid="pitwall-data-mode-badge"
+                      className={`font-medium ${
+                        simDiagnostic.mode === 'demo'
+                          ? 'text-cyan-300'
+                          : simDiagnostic.mode === 'lmu_waiting_plugin'
+                            ? 'text-amber-300'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {simDiagnostic.badge}
+                    </span>
+                  </>
+                )}
                 {formatSessionTypeLabel(sessionType) && (
                   <>
                     <span className="text-slate-400" aria-hidden="true">·</span>
@@ -550,6 +584,32 @@ export function PitWallView({
             </div>
           </div>
 
+          {simDiagnostic.mode === 'lmu_waiting_plugin' && simDiagnostic.fixSteps && (
+            <div
+              role="status"
+              data-testid="pitwall-lmu-diagnostic-card"
+              className="mt-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-amber-200">
+                <span>{simDiagnostic.title}</span>
+                {onOpenSimBridge && (
+                  <button
+                    type="button"
+                    onClick={onOpenSimBridge}
+                    className="text-amber-300 underline hover:text-white cursor-pointer whitespace-nowrap"
+                  >
+                    Open Connection Guide →
+                  </button>
+                )}
+              </div>
+              <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-amber-100/90">
+                {simDiagnostic.fixSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+
           {frame.hazardAhead && (
             <div
               role="alert"
@@ -569,7 +629,11 @@ export function PitWallView({
           )}
 
           {/* 4-Metric Focal Telemetry Bar */}
-          <div className="mt-4 grid grid-cols-2 gap-4 border-t border-white/[0.07] pt-4 sm:grid-cols-4 sm:gap-0 sm:divide-x sm:divide-white/[0.07] font-mono tabular-nums">
+          <div
+            className={`mt-4 grid grid-cols-2 gap-4 border-t border-white/[0.07] pt-4 sm:grid-cols-4 sm:gap-0 sm:divide-x sm:divide-white/[0.07] font-mono tabular-nums ${
+              simDiagnostic.mode === 'standby' ? 'opacity-80' : ''
+            }`}
+          >
             <div className="sm:pr-4">
               <div className="font-sans text-xs font-medium text-slate-400">Lap</div>
               <div className="mt-1 text-2xl sm:text-[26px] font-bold leading-none text-slate-100" data-testid="live-lap-number">
@@ -661,6 +725,107 @@ export function PitWallView({
               </div>
             </div>
           </div>
+
+          {/* Pickup-and-play #1 Coaching Focus Strip */}
+          {skillMetrics?.topLossDrills?.[0] ? (
+            <div
+              data-testid="pitwall-top-focus-bar"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3 text-xs"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-semibold text-cyan-300 shrink-0">#1 Focus</span>
+                  <span className="font-medium text-slate-100 shrink-0">
+                    T{skillMetrics.topLossDrills[0].cornerNumber} {skillMetrics.topLossDrills[0].cornerName}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-400 tabular-nums shrink-0">
+                    +{skillMetrics.topLossDrills[0].timeLostSec.toFixed(2)}s
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-slate-300">
+                  {skillMetrics.topLossDrills[0].actionDrill}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {onInspectDrillCorner && (
+                  <button
+                    type="button"
+                    onClick={onInspectDrillCorner}
+                    className="font-medium text-slate-300 hover:text-white cursor-pointer whitespace-nowrap"
+                  >
+                    See Trace
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isAskingEngineer}
+                  onClick={() =>
+                    onAskEngineer(
+                      `How do I gain time at Turn ${skillMetrics.topLossDrills[0].cornerNumber} ${skillMetrics.topLossDrills[0].cornerName}?`
+                    )
+                  }
+                  className="font-medium text-cyan-300 hover:text-cyan-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  Ask Coach →
+                </button>
+              </div>
+            </div>
+          ) : !externalStreamActive && !isLiveRunning ? (
+            <div
+              data-testid="pitwall-standby-hint"
+              className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-xs text-slate-400"
+            >
+              <span>
+                New here? Tap <strong className="font-medium text-slate-200">Practice Demo</strong> above to hear your AI coach live, or connect your sim.
+              </span>
+              <button
+                type="button"
+                disabled={isAskingEngineer}
+                onClick={() => onAskEngineer('Give me one quick tip for this track.')}
+                className="font-medium text-cyan-300 hover:text-cyan-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Ask for a track tip →
+              </button>
+            </div>
+          ) : null}
+
+          {/* Today's 1 Goal — calm low-load micro-mission with live progress */}
+          <div
+            data-testid="pitwall-today-goal"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5 text-xs"
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span
+                className={`shrink-0 font-semibold ${
+                  todayGoal.completed ? 'text-emerald-400' : 'text-slate-300'
+                }`}
+              >
+                Today&apos;s Goal
+              </span>
+              <span className="min-w-0 truncate text-slate-200">{todayGoal.title}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      todayGoal.completed ? 'bg-emerald-400' : 'bg-cyan-400'
+                    }`}
+                    style={{ width: `${todayGoal.progressPct}%` }}
+                  />
+                </div>
+                <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                  {todayGoal.progressLabel}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="next-today-goal-btn"
+              onClick={() => setGoalVariant((v) => v + 1)}
+              className="shrink-0 font-medium text-slate-400 hover:text-cyan-300 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              Next goal
+            </button>
+          </div>
         </section>
 
         {/* 2. Interactive Track Map & Live Inputs / Tires */}
@@ -681,6 +846,7 @@ export function PitWallView({
               selectedCarId={selectedCarId}
               onSelectCarId={setSelectedCarId}
               rejoinPct={pitStrategy.pitNeededThisRace ? rejoinPred.rejoinPct : null}
+              dataMode={externalStreamActive ? 'live' : isLiveRunning ? 'demo' : 'standby'}
             />
           </section>
 
@@ -693,7 +859,12 @@ export function PitWallView({
             {/* Pedal Bars + Ghost Waveform */}
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-200">Pedal Trace vs Ref</span>
+                <span className="font-medium text-slate-200">
+                  Pedal Trace vs Ref
+                  {simDiagnostic.mode === 'standby' && (
+                    <span className="text-[11px] font-normal text-slate-400"> · Preview</span>
+                  )}
+                </span>
                 <span
                   className={`font-mono text-[11px] ${
                     pedalRibbon.hasOverlapNow || pedalRibbon.recentOverlapPct > 4
@@ -805,16 +976,41 @@ export function PitWallView({
           </section>
         </div>
 
-        {/* 3. Spacious 3-Tab Engineer Workbench (Pit Strategy | Spotter & Traffic | Drills & Electronics) */}
+        {/* 3. Engineer Workbench — collapsed to a clean 1-line bar in Standby (progressive disclosure) */}
         <section
           className="rounded-xl border border-white/[0.06] bg-[#101520] p-5"
           data-testid="driver-learning-strategy"
         >
+          {!isOpsExpanded ? (
+            <button
+              type="button"
+              onClick={() => setOpsExpandedInStandby(true)}
+              aria-expanded={false}
+              data-testid="pitwall-ops-expand-btn"
+              className="flex w-full flex-wrap items-center justify-between gap-3 text-left text-xs cursor-pointer group"
+            >
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <Fuel className="h-4 w-4 text-cyan-400 shrink-0" aria-hidden="true" />
+                <span className="font-display text-sm font-semibold text-slate-100">
+                  Race Strategy &amp; Tools
+                </span>
+                <span className="text-slate-500" aria-hidden="true">·</span>
+                <span className="text-slate-400">
+                  Pit Strategy, Spotter, Drills &amp; Tire Data (auto-opens when driving)
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 font-medium text-cyan-300 group-hover:text-cyan-200 whitespace-nowrap shrink-0">
+                <span>Show</span>
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+          <>
           {/* Workbench Header Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
             <div
               role="tablist"
-              aria-label="Pit wall operations"
+              aria-label="Race strategy and tools"
               className="inline-flex flex-wrap rounded-lg bg-[#0A0E16] p-1 text-xs"
             >
               <button
@@ -888,6 +1084,18 @@ export function PitWallView({
                 <span>Tire &amp; Car</span>
               </button>
             </div>
+            {!externalStreamActive && !isLiveRunning && (
+              <button
+                type="button"
+                onClick={() => setOpsExpandedInStandby(false)}
+                aria-expanded={true}
+                data-testid="pitwall-ops-collapse-btn"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-400 hover:bg-white/[0.05] hover:text-slate-200 cursor-pointer whitespace-nowrap"
+              >
+                <span>Hide</span>
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <div className="pt-4">
@@ -2012,6 +2220,8 @@ export function PitWallView({
               />
             )}
           </div>
+          </>
+          )}
         </section>
       </div>
 
@@ -2297,14 +2507,32 @@ export function PitWallView({
           )}
         </div>
 
-        {/* Bottom Ask Engineer Bar */}
+        {/* Bottom Ask Coach Bar */}
         <div className="mt-3 shrink-0 border-t border-white/[0.07] pt-3">
+          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="radio-starter-prompts">
+            {[
+              { label: 'Where do I lose time?', prompt: 'Where am I losing the most time?' },
+              { label: 'Brake better?', prompt: `How should I brake at Turn ${upcomingCorner.number} ${upcomingCorner.name}?` },
+              { label: 'Should I box?', prompt: 'Should I pit soon or stay out?' },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                disabled={isAskingEngineer}
+                onClick={() => onAskEngineer(item.prompt)}
+                className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/[0.09] hover:text-cyan-200 disabled:opacity-50 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           {promptsOpen && (
-            <div className="mb-2.5 flex flex-wrap gap-1.5">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               {[
                 'Safe to attack?',
-                'Where am I losing time?',
-                `Braking at Turn ${upcomingCorner.number}?`,
+                'Check my tire temps',
+                'How is my consistency?',
               ].map((promptText) => (
                 <button
                   key={promptText}
@@ -2314,7 +2542,7 @@ export function PitWallView({
                     setPromptsOpen(false);
                     onAskEngineer(promptText);
                   }}
-                  className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-xs text-slate-300 hover:bg-white/[0.09] hover:text-cyan-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-slate-300 hover:bg-white/[0.09] hover:text-cyan-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   {promptText}
                 </button>
@@ -2326,7 +2554,7 @@ export function PitWallView({
             <button
               type="button"
               onClick={handleToggleMic}
-              aria-label={isRecording ? 'Stop recording radio message' : 'Push to talk to race engineer'}
+              aria-label={isRecording ? 'Stop recording radio message' : 'Push to talk to race coach'}
               className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 isRecording
                   ? 'bg-rose-500/20 text-rose-300'
@@ -2340,7 +2568,7 @@ export function PitWallView({
               type="button"
               onClick={() => setPromptsOpen((v) => !v)}
               aria-expanded={promptsOpen}
-              aria-label="Quick radio prompts"
+              aria-label="More coaching prompts"
               data-testid="radio-prompts-btn"
               className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 promptsOpen
@@ -2355,19 +2583,19 @@ export function PitWallView({
               type="text"
               value={questionInput}
               onChange={(e) => setQuestionInput(e.target.value)}
-              placeholder="Ask race engineer..."
-              aria-label="Ask race engineer on pit radio"
+              placeholder="Ask your AI coach..."
+              aria-label="Ask AI race coach on pit radio"
               className="h-9 flex-1 min-w-0 rounded-lg border border-white/[0.1] bg-[#0B0F18] px-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
             />
 
             <button
               type="submit"
               disabled={!questionInput.trim() || isAskingEngineer}
-              aria-label="Send pit radio message"
+              aria-label="Send message to AI coach"
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-cyan-400 px-3 text-xs font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isAskingEngineer ? '...' : 'Radio'}</span>
+              <span>{isAskingEngineer ? '...' : 'Send'}</span>
             </button>
           </form>
         </div>

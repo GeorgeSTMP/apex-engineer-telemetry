@@ -51,7 +51,7 @@ export interface PitWallTrackedCar {
   driverName: string;
   carName: string;
   carClass: CarClass;
-  classShort: 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE';
+  classShort: 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE' | 'G56';
   position?: number;
   lapsCompleted?: number;
   lapDistPct: number;
@@ -217,11 +217,12 @@ export function computeFollowZoomViewBox(
   return `${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10} ${Math.round(w * 10) / 10} ${Math.round(h * 10) / 10}`;
 }
 
-export function getClassShortLabel(carClass: CarClass): 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE' {
+export function getClassShortLabel(carClass: CarClass): 'HY' | 'P2' | 'P3' | 'GT3' | 'GTE' | 'G56' {
   if (carClass === 'LMP2') return 'P2';
   if (carClass === 'LMP3') return 'P3';
   if (carClass === 'GTE') return 'GTE';
   if (carClass === 'LMGT3') return 'GT3';
+  if (carClass === 'Garage 56') return 'G56';
   return 'HY';
 }
 

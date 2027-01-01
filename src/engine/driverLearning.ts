@@ -182,14 +182,30 @@ export function recordDriverObservation(
     ];
   }
 
-  const errorDensity =
-    (habits.lateBrakeCount + habits.lockupCount * 1.2 + habits.exitSnapCount + habits.offTrackCount) /
-    Math.max(1, habits.lapsAnalyzed);
+  const isErrorCallout =
+    callout !== null &&
+    (callout.category === 'braking' ||
+      callout.category === 'lockup' ||
+      callout.category === 'traction' ||
+      callout.category === 'track_limits');
 
-  habits.brakingConsistencyPct = Math.max(
-    42,
-    Math.min(98, Math.round(92 - errorDensity * 8))
-  );
+  if (completedLap || nextHistoryLog.length > 0 || isErrorCallout) {
+    const errorDensity =
+      (habits.lateBrakeCount + habits.lockupCount * 1.2 + habits.exitSnapCount + habits.offTrackCount) /
+      Math.max(1, habits.lapsAnalyzed);
+
+    habits.brakingConsistencyPct = Math.max(
+      42,
+      Math.min(98, Math.round(92 - errorDensity * 8))
+    );
+  }
+
+  if (meta?.carClass && nextClassStats[activeClass] && (nextClassStats[activeClass]?.lapsAnalyzed ?? 0) === 0 && !isErrorCallout && !completedLap) {
+    nextClassStats[activeClass] = {
+      ...nextClassStats[activeClass]!,
+      brakingConsistencyPct: habits.brakingConsistencyPct,
+    };
+  }
 
   let skillTier: DriverSkillTier = profile.skillTier;
   if (profile.isNewToGame && habits.lapsAnalyzed < 4) {

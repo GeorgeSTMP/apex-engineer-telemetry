@@ -202,8 +202,8 @@ test('analyzeLapByCorners returns corner-by-corner metrics with Turn number and 
   assert.ok(comparisons.every((c) => c.primaryIssue.startsWith(`Turn ${c.cornerNumber} (${c.cornerName})`)));
 });
 
-test('all 30 Le Mans Ultimate & IMSA circuits have valid geometry and corner definitions', () => {
-  assert.equal(TRACKS.length, 30);
+test('all 34 Le Mans Ultimate & IMSA circuits have valid geometry and corner definitions', () => {
+  assert.equal(TRACKS.length, 34);
   for (const track of TRACKS) {
     assert.ok(track.lengthKm > 2.4, `${track.id} lengthKm invalid`);
     assert.ok(track.referenceLapTimeSec > 40, `${track.id} referenceLapTimeSec invalid`);

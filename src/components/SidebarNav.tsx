@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Gauge,
   LayoutDashboard,
+  MonitorDown,
   Settings,
   TrendingUp,
   Volume2,
@@ -11,6 +12,11 @@ import {
 } from 'lucide-react';
 import type { AppView, CarProfile, SimConnectionStatus, TrackProfile } from '../types/telemetry';
 import type { ReadinessChecklistSummary } from '../engine/releaseUx';
+import {
+  DESKTOP_BUNDLE_DOWNLOAD_URL,
+  DESKTOP_BUNDLE_FILENAME,
+  isNativeDesktopShell,
+} from '../utils/desktopShell';
 
 interface SidebarNavProps {
   activeView: AppView;
@@ -26,6 +32,7 @@ interface SidebarNavProps {
   aiTone?: string;
   aiStatusLoaded?: boolean;
   readiness?: ReadinessChecklistSummary;
+  desktopBundleAvailable?: boolean;
   sessionPopoverOpen: boolean;
   onToggleSessionPopover: () => void;
   onOpenSimBridge: () => void;
@@ -35,10 +42,10 @@ interface SidebarNavProps {
 }
 
 const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'pitwall', label: 'Pit Wall', icon: LayoutDashboard },
+  { id: 'pitwall', label: 'Coach', icon: LayoutDashboard },
   { id: 'cockpit', label: 'Drive HUD', icon: Gauge },
-  { id: 'telemetry', label: 'Telemetry', icon: Activity },
-  { id: 'progress', label: 'Driver DNA', icon: TrendingUp },
+  { id: 'telemetry', label: 'Lap Analysis', icon: Activity },
+  { id: 'progress', label: 'Progress', icon: TrendingUp },
   { id: 'bridge', label: 'Car Setup', icon: Wrench },
 ];
 
@@ -56,6 +63,7 @@ export function SidebarNav({
   aiTone,
   aiStatusLoaded,
   readiness,
+  desktopBundleAvailable = false,
   sessionPopoverOpen,
   onToggleSessionPopover,
   onOpenSimBridge,
@@ -149,6 +157,49 @@ export function SidebarNav({
 
         {/* Quiet Tools */}
         <div className="mt-6 space-y-1 border-t border-white/[0.06] pt-3">
+          {readiness && readiness.completedCount < 3 && (
+            <button
+              type="button"
+              onClick={onOpenQuickStart}
+              data-testid="sidebar-readiness-btn"
+              title="Open Quick Guide to finish setup"
+              className="mb-1.5 flex w-full items-center justify-between rounded-lg bg-white/[0.03] px-3 py-2 text-[11px] text-slate-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <span className={`h-1.5 w-1.5 rounded-full ${readiness.step1SimDone ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${readiness.step2TrackDone ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${readiness.step3AudioDone ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                <span className="text-slate-400">Setup</span>
+              </span>
+              <span className="font-mono text-cyan-300 tabular-nums">{readiness.completedCount}/3</span>
+            </button>
+          )}
+
+          {!isNativeDesktopShell() &&
+            (desktopBundleAvailable ? (
+              <a
+                href={DESKTOP_BUNDLE_DOWNLOAD_URL}
+                download={DESKTOP_BUNDLE_FILENAME}
+                data-testid="sidebar-download-desktop-btn"
+                title="Download Windows ApexEngineer.exe"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-cyan-200 cursor-pointer whitespace-nowrap"
+              >
+                <MonitorDown className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                <span>Windows App</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenSimBridge}
+                data-testid="sidebar-download-desktop-btn"
+                title="Open Connect Sim for Bridge Script (.mjs) & Windows setup"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-cyan-200 cursor-pointer whitespace-nowrap"
+              >
+                <MonitorDown className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                <span>Windows App</span>
+              </button>
+            ))}
+
           <button
             type="button"
             onClick={onOpenQuickStart}

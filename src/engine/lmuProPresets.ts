@@ -12,9 +12,19 @@ import { getLmuCarClassRules } from './lmuKnowledge';
 
 type TrackAeroArchetype = 'low_drag' | 'high_downforce' | 'bumpy_endurance' | 'balanced';
 
-const LOW_DRAG_TRACKS = new Set(['lemans', 'monza', 'bahrain', 'paul_ricard', 'daytona']);
-const BUMPY_TRACKS = new Set(['sebring', 'road_atlanta']);
-const HIGH_DF_TRACKS = new Set(['imola', 'interlagos', 'barcelona', 'fuji', 'laguna_seca', 'long_beach', 'lusail']);
+const LOW_DRAG_TRACKS = new Set(['lemans', 'lemans_mulsanne', 'monza', 'monza_curva_grande', 'bahrain', 'paul_ricard', 'daytona']);
+const BUMPY_TRACKS = new Set(['sebring', 'sebring_school', 'road_atlanta']);
+const HIGH_DF_TRACKS = new Set([
+  'imola',
+  'interlagos',
+  'barcelona',
+  'fuji',
+  'laguna_seca',
+  'long_beach',
+  'lusail',
+  'indianapolis_road',
+  'bahrain_endurance',
+]);
 
 function getTrackAeroArchetype(trackId: string): TrackAeroArchetype {
   if (LOW_DRAG_TRACKS.has(trackId)) return 'low_drag';
@@ -50,7 +60,7 @@ export function buildLmuProPresetsForTrackAndCar(
   const base = car.defaultSetup;
   const archetype = getTrackAeroArchetype(track.id);
   const classRules = getLmuCarClassRules(car.carClass);
-  const isGt = car.carClass === 'LMGT3' || car.carClass === 'GTE';
+  const isGt = !classRules.hasAdjustableFrontWing;
 
   const wingShift =
     archetype === 'low_drag'

@@ -20,13 +20,13 @@ export interface RigShortcutSpec {
 }
 
 export const RIG_SHORTCUT_SPECS: RigShortcutSpec[] = [
-  { key: 'D', label: 'D', description: 'Drive (Cockpit HUD)', action: 'view_cockpit' },
-  { key: 'P', label: 'P', description: 'Pit Wall Overview', action: 'view_pitwall' },
-  { key: 'T', label: 'T', description: 'Live Telemetry', action: 'view_telemetry' },
-  { key: 'V', label: 'V', description: 'Live Voice Mic', action: 'toggle_live_voice' },
+  { key: 'D', label: 'D', description: 'Drive HUD', action: 'view_cockpit' },
+  { key: 'P', label: 'P', description: 'Coach Overview', action: 'view_pitwall' },
+  { key: 'T', label: 'T', description: 'Lap Analysis', action: 'view_telemetry' },
+  { key: 'V', label: 'V', description: 'Push-to-Talk / Voice Mic', action: 'toggle_live_voice' },
   { key: 'M', label: 'M', description: 'Mute / Unmute Radio', action: 'toggle_mute' },
   { key: 'R', label: 'R', description: 'Ask Pit Strategy Check', action: 'ask_pit_status' },
-  { key: '?', label: '?', description: 'Quick Start & Shortcuts', action: 'open_quick_guide' },
+  { key: '?', label: '?', description: 'Quick Guide & Shortcuts', action: 'open_quick_guide' },
 ];
 
 export interface ShortcutKeyInput {
